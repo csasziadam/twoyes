@@ -6,8 +6,19 @@ person on duty says yes, and that person can stop any call with one button.
 
 Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude on Amazon Bedrock.
 
-**Status:** a prototype. It has held four real phone calls in English, Polish, Hungarian and Dutch, all
-of them with its developer. In the fourth one the first real text message was approved and delivered.
+By **Adam Csaszi** · [Website with a simulated call](https://csasziadam.github.io/safeline/) ·
+[What the real calls showed](FINDINGS.md) · [MIT license](LICENSE)
+
+**Status:** a prototype, and there is no number to call. On December 24, 2026 it held four real phone
+calls in English, Polish, Hungarian and Dutch, all of them with its developer. In the fourth one the
+first real text message was approved and delivered. What changed after that call has only run in the
+simulator so far; [FINDINGS.md](FINDINGS.md) says which parts.
+
+I built this on my own, with Claude Code, and paid for the calls myself. Testing and correcting four
+languages takes more calls, time and money than I can give it for free, so I am publishing it as it is,
+with its gaps named.
+
+SafeLine is not an emergency service. In danger, call 112, or 999 in the UK.
 
 ## What a call is like
 
@@ -46,7 +57,8 @@ flowchart LR
   brake --> log[(Decision log)]
 ```
 
-It is one Node.js program without a framework or a database. Everything is in [`src`](src).
+It is one Node.js program without a framework or a database. Everything is in [`src`](src). The
+website is the one page in [`docs`](docs).
 
 ## What the language model does not decide
 
@@ -221,9 +233,9 @@ once. An answer that has already begun is never started again.
 ## Languages
 
 Each language is one file in [`locales/`](locales): fixed sentences, a female and a male voice, word
-lists, words the recognition should expect, and how to address the caller. English, Polish, Hungarian and Dutch are switched on. Romanian
-is ready to be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check every file
-(`nativeReviewed`), and listen to both voices.
+lists, words the recognition should expect, and how to address the caller. English, Polish, Hungarian
+and Dutch are switched on. Romanian is ready to be switched on with `ENABLED_LANGUAGES`. A native
+speaker still has to check every file (`nativeReviewed`), and listen to both voices.
 
 By default the caller picks a language, because each language then gets a speech model that knows it.
 `LANGUAGE_MODE=detect` uses Deepgram Flux to recognise the language instead. Polish, Romanian and
@@ -240,6 +252,6 @@ accepts that model name. If Twilio refuses it, the call falls back to the menu.
   for everyone until midnight UTC.
 - It gives no legal advice.
 
-## License
+## Author and license
 
-[MIT](LICENSE)
+Made by Adam Csaszi. [MIT](LICENSE): you may use, change and share it.

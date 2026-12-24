@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>SafeLine: a phone line for people who work abroad</title>
+    <meta
+      name="description"
+      content="A prototype phone line for people who work abroad. AI listens in their language, and a person decides what leaves the line. By Adam Csaszi."
+    />
+    <meta name="author" content="Adam Csaszi" />
+    <meta property="og:title" content="SafeLine" />
+    <meta
+      property="og:description"
+      content="A phone line for people who work abroad. AI listens, a person decides. A prototype by Adam Csaszi."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://csasziadam.github.io/safeline/" />
+    <link rel="canonical" href="https://csasziadam.github.io/safeline/" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="site.css" />
+    <script type="module" src="site.js"></script>
+  </head>
+  <body>
+    <header class="wrap top">
+      <strong class="name">SafeLine</strong>
+      <nav aria-label="Main">
+        <a href="#how">How it works</a>
+        <a href="https://github.com/csasziadam/safeline">Code</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="wrap intro">
+        <h1>The AI listens. A person decides what gets sent.</h1>
+        <p>
+          SafeLine is a phone line for people who work abroad. They report unpaid wages, unsafe housing
+          or dangerous transport in their own language, by talking.
+        </p>
+        <p class="status">
+          This is a prototype. There is no number to call. In danger, call 112, or 999 in the UK.
+        </p>
+      </section>
+
+      <section class="wrap" aria-labelledby="demo-title">
+        <div class="demo-head">
+          <h2 id="demo-title">Try it: you are the person on duty</h2>
+          <p>
+            A simulated call, as text. The caller and the company are made up, and nothing is sent. Wait
+            for the request, or press STOP while the line is talking.
+          </p>
+        </div>
+
+        <noscript><p>The simulated call needs JavaScript.</p></noscript>
+        <div class="demo" id="demo">
+          <div class="call">
+            <div class="bar">
+              <p id="state" role="status">No call yet</p>
+              <button id="start" type="button">Start the call</button>
+              <button id="stop" class="stop" type="button" disabled>STOP</button>
+            </div>
+            <ol id="transcript" tabindex="0" aria-label="Transcript of the simulated call"></ol>
+          </div>
+
+          <div class="desk">
+            <h3>Your decision</h3>
+            <p id="idle">Nothing to decide. A request appears here after the caller has said yes.</p>
+            <div id="request" hidden>
+              <p><strong>Send the report to the labour inspectorate</strong></p>
+              <pre id="report"></pre>
+              <div class="buttons">
+                <button id="approve" type="button">Approve and send</button>
+                <button id="reject" type="button">Do not send</button>
+              </div>
+              <p class="quiet">
+                <span id="left"></span>
+                <button id="skip" class="link" type="button">Skip to the end of the two minutes</button>
+              </p>
+            </div>
+            <p id="outcome" role="status"></p>
+            <h3>Decision log</h3>
+            <ol id="log"></ol>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap" id="how">
+        <h2>Two people say yes, or nothing leaves</h2>
+        <ol class="steps">
+          <li>
+            <h3>The caller talks</h3>
+            <p>
+              In English, Polish, Hungarian or Dutch. SafeLine asks one question at a time and reads the
+              report back.
+            </p>
+          </li>
+          <li>
+            <h3>The caller says yes</h3>
+            <p>
+              First they hear what cannot be undone. They cannot talk over that part. “Okay” and “yes,
+              but…” do not count as yes.
+            </p>
+          </li>
+          <li>
+            <h3>The person on duty says yes</h3>
+            <p>They see the exact text. If nobody answers within two minutes, the answer is no.</p>
+          </li>
+        </ol>
+      </section>
+
+      <section class="wrap split">
+        <div>
+          <h2>STOP means silence</h2>
+          <p>
+            One button ends any call. The voice breaks off, open requests are cancelled, and the caller
+            hears one last sentence with the emergency number.
+          </p>
+          <p>
+            My first version did not manage that. On a real call the voice went on for 4.6 seconds. After
+            the fix, the conversation closed within 0.65 seconds on both calls I measured.
+          </p>
+          <p>
+            <a href="https://github.com/csasziadam/safeline/blob/main/FINDINGS.md"
+              >Read what the real calls showed</a
+            >
+          </p>
+        </div>
+        <div>
+          <h2>What the AI may not do</h2>
+          <ul>
+            <li>Send anything. It can only ask.</li>
+            <li>Switch off an alarm. Danger words are checked before it sees the sentence.</li>
+            <li>Decide what counts as yes.</li>
+            <li>Put a name in a report when the caller was told it would not be there.</li>
+          </ul>
+          <p>These rules are ordinary code with tests, not requests in a prompt.</p>
+        </div>
+      </section>
+
+      <section class="wrap" id="status">
+        <h2>Where it stands</h2>
+        <dl>
+          <div>
+            <dt>Tried on real calls</dt>
+            <dd>
+              Four calls on December 24, 2026, all with its developer. They covered all four languages,
+              the approval, STOP and one real text message.
+            </dd>
+          </div>
+          <div>
+            <dt>Not good enough yet</dt>
+            <dd>
+              Hungarian speech recognition got ordinary words and names wrong. A second recogniser is
+              built in, but has not been on a real call.
+            </dd>
+          </div>
+          <div>
+            <dt>Why testing stopped here</dt>
+            <dd>
+              I built this on my own, with Claude Code, and paid for the calls myself. Testing and
+              correcting four languages takes more calls, time and money than I can give it for free, so I am
+              publishing it as it is.
+            </dd>
+          </div>
+          <div>
+            <dt>Missing</dt>
+            <dd>
+              No native speaker has checked the languages. To become a service, it needs an organisation
+              that helps workers and has people on duty.
+            </dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="wrap run">
+        <h2>Run it yourself</h2>
+        <p>
+          The code is open under the MIT license. The demo needs Node.js 22.18 or newer, and no accounts or
+          keys.
+        </p>
+        <pre><code>git clone https://github.com/csasziadam/safeline.git
+cd safeline
+npm install
+npm run demo</code></pre>
+        <p><a href="https://github.com/csasziadam/safeline">SafeLine on GitHub</a></p>
+      </section>
+    </main>
+
+    <footer class="wrap">
+      <p>Made by Adam Csaszi for the Twilio Voice AI Hackathon.</p>
+      <p>
+        Built with Twilio ConversationRelay and Claude on Amazon Bedrock. Not an official product of either
+        company. This page sets no cookies and collects nothing.
+      </p>
+    </footer>
+  </body>
+</html>

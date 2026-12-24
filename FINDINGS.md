@@ -1,0 +1,95 @@
+# What the real calls showed
+
+On December 24, 2026 SafeLine held four real phone calls through Twilio ConversationRelay, all with its
+developer, on a Polish mobile number. Each of them changed the code. These are the things that a
+simulator had not shown us, for anyone who builds something similar.
+
+**How far to trust this:** one phone, one speaker, one day, and most sentences were said once. The times
+come from our own server's log of every message. We describe what we saw, not how Twilio works inside,
+and settings may behave differently for you. There is no fifth call planned: each one costs money, and this
+project has no budget.
+
+| Call | Length | Languages |
+| --- | --- | --- |
+| 1 | 191 s | English, Polish |
+| 2 | 226 s | English, Polish |
+| 3 | 155 s | Polish |
+| 4 | 323 s | Hungarian, Polish, Dutch |
+
+## 1. After `end`, the voice went on talking
+
+**Seen in call 2.** Our STOP button sent the `end` message while the voice was in the middle of an
+answer. The call lasted another 4.6 seconds, and the caller kept hearing the answer. The closing
+sentence with the emergency number was never heard.
+
+By then the whole answer had already been sent as text, and it was read out before the session closed.
+Sending no more words is therefore not enough to make a voice stop.
+
+**What we do now.** STOP updates the running call through Twilio's REST API with new TwiML: one closing
+sentence, then hang up. `end` is still sent as well.
+
+| | Session closed after STOP | Closing sentence |
+| --- | --- | --- |
+| Call 2, `end` only | 4.6 s, with the call | not heard |
+| Call 3, new instructions | 0.63 s | heard |
+| Call 4, new instructions | 0.65 s | not checked separately |
+
+Code: `#interrupt` in [`src/session.ts`](src/session.ts) and [`src/control.ts`](src/control.ts).
+
+## 2. A sentence sent during a language switch was lost
+
+**Seen in call 4.** The caller was still making a sound when they pressed the key for Dutch. We sent the
+`language` message and, right after it, a Dutch confirmation. 137 milliseconds later an `interrupt`
+arrived with `durationUntilInterruptMs: 0`: not one word of the confirmation had been played.
+
+Both sides then waited for each other. The caller heard nothing for about 12 seconds, until they said
+"Hallo?" and got an answer.
+
+**What we do now.** The confirmation is short and sent with `interruptible: false`. If a noise cuts the
+line off and no words follow, it says after 1.2 seconds that it is listening.
+
+**Not proven yet:** this fix has only run in the simulator.
+
+## 3. Hungarian was hard for `nova-3-general`
+
+**Seen in call 4**, with Deepgram `nova-3-general` and a list of Dutch town names as hints:
+
+| Said | Transcript |
+| --- | --- |
+| fizetést ("wages") | függezést |
+| Venlóban ("in Venlo") | Velonban |
+| Packing (part of a company name) | Tacking, Peking |
+| SMS-ben ("by text message") | esetbenségben |
+
+The wrong town and company name went into the text message that was sent. The caller had heard them read
+back, and a person had approved them. A human check does not repair a bad transcript if the human cannot
+know what was meant.
+
+In Polish the same model did better once it had the list:
+
+| Recogniser | Said | Transcript |
+| --- | --- | --- |
+| `nova-3-general`, no hints | To magazyn w Venlo. | To magazyn Wero. |
+| Google `long` | To magazyn w Venlo. | to magazyn be Venlo |
+| `nova-3-general`, with hints | Mieszkam w Tilburgu. | correct, in two parts |
+| `nova-3-general`, with hints | Firma nazywa się Northfield Packing. | correct |
+
+"Venlo" itself was not said in Polish with the hints on, so this is not a fair comparison.
+
+**What we do now.** The hints also hold everyday words of the trade, such as "payslip", in each language.
+A second recogniser can listen along through Twilio Media Streams, see
+[Second ears](README.md#second-ears).
+
+**Not proven yet:** the second recogniser has only run against a stand-in on our own computer. We do not
+know whether both run side by side on a real call, or how much better the words are.
+
+## 4. Smaller things
+
+- **People pause.** In call 3 the caller said one sentence in three pieces, and the line began a new
+  answer to each. It now watches `clientSpeaking` and waits for the rest. In call 4 it waited.
+- **A model will repair a name it does not know.** In call 2 "Vello" became a different Dutch town in
+  the report. The model is now told never to swap a name it heard for another one.
+- **A promise in a prompt is not a promise.** In call 1 the caller was told that their name would not be
+  in the report, and the model wrote it in anyway. The code now takes it out.
+- **Speed.** In call 4 the first word usually left our server 0.9 to 1.1 seconds after the transcript
+  arrived, and 1.9 to 2.1 seconds after a language switch or at the start.

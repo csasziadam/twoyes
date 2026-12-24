@@ -2,6 +2,7 @@
   "name": "safeline",
   "version": "0.1.0",
   "description": "A multilingual phone line for migrant workers, with a human brake.",
+  "author": "Adam Csaszi",
   "license": "MIT",
   "private": true,
   "type": "module",

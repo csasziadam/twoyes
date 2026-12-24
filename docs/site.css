@@ -1,0 +1,372 @@
+/* As on the duty console: red belongs to STOP. Nothing else on this page is red. */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#eef1f3, #12181c);
+  --card: light-dark(#ffffff, #1b2329);
+  --line: light-dark(#cbd4d9, #33404a);
+  --text: light-dark(#16202a, #e7edf1);
+  --quiet: light-dark(#4d5b66, #a3b2bd);
+  --accent: light-dark(#0b5c7a, #6cc4e4);
+  --on-accent: light-dark(#ffffff, #0d1a20);
+  --alarm: light-dark(#ffd466, #ffc93c);
+  --stop: #c8102e;
+  font: 1.0625rem/1.55 "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  background: var(--page);
+  color: var(--text);
+}
+
+.wrap {
+  max-width: 68rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 4vw, 2rem);
+}
+
+main > section + section {
+  margin-top: clamp(3rem, 8vw, 5.5rem);
+}
+
+h1 {
+  max-width: 17ch;
+  font-size: clamp(2.3rem, 6.5vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+h2 {
+  margin-bottom: 0.75rem;
+  font-size: clamp(1.4rem, 3vw, 1.85rem);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h3 {
+  font-size: 1.0625rem;
+}
+
+p {
+  max-width: 62ch;
+}
+
+p + p,
+ul + p,
+pre + p {
+  margin-top: 0.75rem;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: 0.2em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-block: 1.25rem;
+}
+
+.name {
+  font-size: 1.15rem;
+}
+
+nav {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.intro {
+  padding-top: clamp(1.5rem, 5vw, 3.5rem);
+}
+
+.intro h1 + p {
+  margin-top: 1.25rem;
+  font-size: 1.2rem;
+}
+
+.status {
+  width: fit-content;
+  padding: 0.4rem 0.75rem;
+  background: var(--alarm);
+  color: #16202a;
+  font-weight: 600;
+}
+
+main > .intro + section {
+  margin-top: clamp(2.5rem, 6vw, 4rem);
+}
+
+.demo-head {
+  margin-bottom: 1.25rem;
+}
+
+.demo {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.call {
+  display: flex;
+  flex-direction: column;
+  height: 35rem;
+  border-right: 1px solid var(--line);
+}
+
+.bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 4rem;
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid var(--line);
+  font-weight: 600;
+}
+
+#state {
+  flex: 1;
+}
+
+#transcript {
+  flex: 1;
+  padding: 1rem 1.25rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#transcript li {
+  max-width: 48ch;
+}
+
+#transcript li + li {
+  margin-top: 0.85rem;
+}
+
+#transcript .who {
+  display: block;
+  color: var(--quiet);
+  font-size: 0.85rem;
+}
+
+#transcript .caller {
+  margin-left: auto;
+  padding-left: 0.9rem;
+  border-left: 3px solid var(--accent);
+}
+
+#transcript .cut {
+  color: var(--quiet);
+}
+
+.desk {
+  padding: 1.1rem 1.25rem;
+}
+
+.desk h3:not(:first-child) {
+  margin-top: 1.5rem;
+}
+
+#idle,
+#log,
+.quiet {
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+
+#outcome:not(:empty) {
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+
+#log {
+  padding-left: 0;
+  list-style: none;
+}
+
+#log li {
+  margin-top: 0.25rem;
+}
+
+pre {
+  margin-top: 0.75rem;
+  padding: 0.85rem 1rem;
+  background: var(--page);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-x: auto;
+  font: 0.92rem/1.5 ui-monospace, Menlo, Consolas, monospace;
+}
+
+#report {
+  white-space: pre-wrap;
+}
+
+.run pre {
+  background: var(--card);
+}
+
+button {
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--quiet);
+  border-radius: 4px;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+#start,
+#approve {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.stop {
+  min-width: 6.5rem;
+  background: var(--stop);
+  border-color: var(--stop);
+  color: #ffffff;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.link {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--accent);
+  font-weight: 400;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin-block: 0.85rem;
+}
+
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2rem;
+  margin-top: 1.5rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.steps li {
+  padding-top: 1rem;
+  border-top: 3px solid var(--accent);
+  counter-increment: step;
+}
+
+.steps h3::before {
+  content: counter(step) ". ";
+}
+
+.steps p {
+  margin-top: 0.35rem;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem;
+}
+
+ul {
+  padding-left: 1.2rem;
+}
+
+ul li + li {
+  margin-top: 0.35rem;
+}
+
+dl > div {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  gap: 0.25rem 2rem;
+  padding-block: 1rem;
+  border-top: 1px solid var(--line);
+}
+
+dt {
+  font-weight: 600;
+}
+
+dd {
+  max-width: 62ch;
+}
+
+footer {
+  margin-top: clamp(3rem, 8vw, 5.5rem);
+  padding-block: 1.5rem 2.5rem;
+  color: var(--quiet);
+  font-size: 0.95rem;
+}
+
+@media (max-width: 46rem) {
+  .demo,
+  .steps,
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .call {
+    height: 27rem;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .bar {
+    flex-wrap: wrap;
+  }
+
+  #state {
+    flex-basis: 100%;
+  }
+
+  .split {
+    gap: 2.5rem;
+  }
+
+  dl > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
