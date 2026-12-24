@@ -9,7 +9,7 @@ import type { LanguageSettings } from "./relay.ts";
 export interface Mark {
   /** Milliseconds since the first mark of this call. */
   ms: number;
-  by: "twilio" | "line" | "webhook";
+  by: "twilio" | "line" | "webhook" | "ears";
   message: Record<string, unknown>;
 }
 
@@ -77,6 +77,8 @@ export interface Measurements {
         sessionMs: number | undefined;
       }
     | undefined;
+  /** What Twilio heard and what the second ears heard, and how long that took. */
+  ears: { twilio: string; ears: string | undefined; ms: number }[];
   errors: string[];
 }
 
@@ -86,6 +88,7 @@ export function measure(marks: readonly Mark[]): Measurements {
     interruptions: [],
     keys: [],
     stop: undefined,
+    ears: [],
     errors: [],
   };
   /** Milliseconds from mark `start` to the first later mark that fits. */
@@ -113,6 +116,7 @@ export function measure(marks: readonly Mark[]): Measurements {
       const { code } = change;
       recognisers = { ...recognisers, [code]: { ...recognisers[code], ...change } };
     }
+    if (by === "ears") result.ears.push(message as Measurements["ears"][number]);
     if (isPrompt(mark)) {
       before = undefined;
       const recogniser = recognisers[String(message.lang)];

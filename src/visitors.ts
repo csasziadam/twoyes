@@ -4,6 +4,7 @@
  * it on the keypad during the call.
  */
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import type { Voice } from "./locales.ts";
 
 export interface Visitor {
   /** Kept in a cookie. Whoever has it is this visitor. */
@@ -11,6 +12,8 @@ export interface Visitor {
   readonly phoneCode: string;
   readonly calls: Set<string>;
   readonly expiresAt: number;
+  /** What they chose for their own calls. */
+  voice?: Voice;
 }
 
 export const PHONE_CODE_LENGTH = 6;
@@ -50,10 +53,10 @@ export class Visitors {
   }
 
   /** Gives this call to the visitor with this phone code. */
-  claim(phoneCode: string, callSid: string): boolean {
+  claim(phoneCode: string, callSid: string): Visitor | undefined {
     const visitor = this.#current().find((v) => v.phoneCode === phoneCode);
     visitor?.calls.add(callSid);
-    return visitor !== undefined;
+    return visitor;
   }
 
   #current(): Visitor[] {

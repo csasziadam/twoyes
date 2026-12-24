@@ -19,8 +19,10 @@ of them with its developer. In the fourth one the first real text message was ap
 5. The caller hears what was decided.
 
 The caller can interrupt at any time, except while hearing the emergency number or what cannot be
-undone. Key 0 always asks for a person. Key 9 switches between a female and a male voice, and asking
-for one works too.
+undone. Key 0 always asks for a person.
+
+Whether a female or a male voice answers is chosen in the browser: for each language on the duty
+console, and for a running call with one click. The caller is never bothered with it.
 
 If the caller pauses in the middle of a sentence, SafeLine waits for the rest before it answers. What
 they say while their report is being saved is answered right after, and the report is saved once.
@@ -33,6 +35,8 @@ the number in `DUTY_PHONE`, and for [a first test](#let-the-line-call-you) with 
 ```mermaid
 flowchart LR
   caller([Caller's phone]) <--> twilio[Twilio ConversationRelay<br/>speech to text, text to speech]
+  twilio -.->|the caller's sound, optional| ears[ElevenLabs Scribe<br/>second ears]
+  ears -.->|better words, if in time| session
   twilio <-->|WebSocket, signed| session[Call session<br/>language, danger, consent, STOP]
   session <-->|streamed words, tools| claude[Claude on Amazon Bedrock<br/>a second model as backup]
   session -->|asks for approval| brake[Brake]
@@ -75,7 +79,7 @@ duty.
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Type check, tests, and fourteen complete simulated calls |
+| `npm run check` | Type check, tests, and fifteen complete simulated calls |
 | `npm start` | Starts the line and the duty console |
 | `npm run call` | Calls the running line from a second terminal: you type, it answers |
 
@@ -141,6 +145,24 @@ It places one call and never tries again. Afterwards it shows how long the calle
 answer, how fast the voice stopped when they talked over it, and how long STOP took. For this it
 writes the times and the words of the call to `data/measured`. Delete that folder when you are done.
 
+### Second ears
+
+ConversationRelay can listen with Google or Deepgram. In our fourth call that was not enough: in
+Hungarian it got ordinary words and the names of towns and companies wrong. With
+`ELEVENLABS_API_KEY` set, Twilio Media Streams also sends the caller's sound to ElevenLabs Scribe,
+and the line answers to those words instead.
+
+- Twilio still decides when the caller has finished. If Scribe's words are not there
+  `EARS_WAIT_MS` later (0.7 seconds), or Scribe fails, Twilio's words count and the call goes on.
+- Danger, a wish for a person, and a clear yes or no to a question about sending do not wait.
+- Scribe gets the names in `SPEECH_HINTS` and the `terms` of the language, for example "payslip".
+- The connection ends with the session, so a talk with a person after a transfer is not heard.
+- The caller's voice then goes to one more company. Tell callers, and check its contract first.
+
+This has only been tried against a stand-in on the same computer. Whether Twilio runs both side by
+side on a real call, and how much better the words are, is still open. `npm run callme` writes down
+both versions of every sentence.
+
 ### Compare speech recognition
 
 Whether a town or an employer is understood depends on the language and on the recogniser. To
@@ -199,7 +221,7 @@ once. An answer that has already begun is never started again.
 ## Languages
 
 Each language is one file in [`locales/`](locales): fixed sentences, a female and a male voice, word
-lists, and how to address the caller. English, Polish, Hungarian and Dutch are switched on. Romanian
+lists, words the recognition should expect, and how to address the caller. English, Polish, Hungarian and Dutch are switched on. Romanian
 is ready to be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check every file
 (`nativeReviewed`), and listen to both voices.
 

@@ -1,7 +1,8 @@
 import { randomInt } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Approval } from "./brake.ts";
+import { parseVoice, type Voice } from "./locales.ts";
 import { withoutName } from "./text.ts";
 
 export const CATEGORIES = [
@@ -56,11 +57,13 @@ export class Store {
   readonly #reports: string;
   readonly #outbox: string;
   readonly #testOutbox: string;
+  readonly #voices: string;
 
   constructor(dataDir: string) {
     this.#reports = join(dataDir, "reports");
     this.#outbox = join(dataDir, "outbox");
     this.#testOutbox = join(dataDir, "test-outbox");
+    this.#voices = join(dataDir, "voices.json");
     for (const dir of [this.#reports, this.#outbox, this.#testOutbox]) {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
     }
@@ -78,6 +81,28 @@ export class Store {
     const { id, kind, recipient, text, reportId, decidedBy, decidedAt } = approval;
     const message = { id, kind, recipient, text, reportId, decidedBy, decidedAt };
     this.#write(join(isTest ? this.#testOutbox : this.#outbox, `${id}.json`), message);
+  }
+
+  /** The voice chosen in the browser for each language, by its short id. */
+  get voices(): Record<string, Voice> {
+    if (!existsSync(this.#voices)) return {};
+    try {
+      const saved = Object.entries(JSON.parse(readFileSync(this.#voices, "utf8")) as object);
+      return Object.fromEntries(
+        saved.flatMap(([id, value]) => {
+          const voice = parseVoice(value);
+          return voice ? [[id, voice]] : [];
+        }),
+      );
+    } catch (error) {
+      // A damaged file must not keep the line from starting. Every language has a voice anyway.
+      console.error(`The saved voices could not be read: ${error}`);
+      return {};
+    }
+  }
+
+  keepVoice(language: string, voice: Voice): void {
+    this.#write(this.#voices, { ...this.voices, [language]: voice });
   }
 
   #write(path: string, value: unknown): void {

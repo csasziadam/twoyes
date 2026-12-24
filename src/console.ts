@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { type Approval, BrakeError } from "./brake.ts";
 import { HttpError, reply } from "./http.ts";
 import type { Line } from "./line.ts";
+import { parseVoice, type Voice } from "./locales.ts";
 import { maskPhone } from "./text.ts";
 
 const PUBLIC = join(import.meta.dirname, "..", "public");
@@ -28,6 +29,7 @@ export function consoleState(line: Line, only?: ReadonlySet<string>) {
   return {
     mode: line.config.mode,
     model: line.llm.name,
+    voices: line.locales.list.map(({ id, name, voice }) => ({ id, name, voice })),
     calls: line.calls.filter((c) => visible(c.callSid)).map((c) => c.view).reverse(),
     approvals: line.brake.list.filter((a) => visible(a.callSid)).map(forConsole).reverse(),
     log: line.log.recent.filter((entry) => visible(entry.call)).reverse(),
@@ -56,6 +58,14 @@ export async function act(
     return call.view.state;
   }
 
+  const change = path.match(/^\/calls\/([\w-]+)\/voice$/);
+  if (change) {
+    const call = line.call(change[1]!);
+    if (!call || (only && !only.has(call.callSid))) throw new HttpError(404, "There is no such call");
+    call.useVoice(voiceFrom(input));
+    return call.voice;
+  }
+
   const decision = path.match(/^\/approvals\/([\w-]+)$/);
   if (!decision) throw new HttpError(404, "Not found");
   if (typeof input.approve !== "boolean") throw new HttpError(400, "approve is required");
@@ -69,6 +79,12 @@ export async function act(
     if (error instanceof BrakeError) throw new HttpError(409, error.message);
     throw error;
   }
+}
+
+export function voiceFrom(input: Record<string, unknown>): Voice {
+  const voice = parseVoice(input.voice);
+  if (!voice) throw new HttpError(400, "voice must be female or male");
+  return voice;
 }
 
 /** Keeps open pages up to date. Every watcher has its own view of the line. */

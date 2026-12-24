@@ -214,6 +214,7 @@ test("the times of a call are read from the messages", () => {
     ],
     keys: [{ digit: "9", reactionMs: 4 }],
     stop: { voiceMs: 120, sessionMs: 400 },
+    ears: [],
     errors: ["Invalid voice"],
   });
 });

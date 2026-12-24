@@ -4,7 +4,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { setTimeout as sleep } from "node:timers/promises";
-import { act, consoleState, Feed, parseJson, sendFile } from "./console.ts";
+import { act, consoleState, Feed, parseJson, sendFile, voiceFrom } from "./console.ts";
 import { HttpError, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
 import { type Visitor, VISIT_SECONDS, type Visitors } from "./visitors.ts";
@@ -60,9 +60,15 @@ export class TestPage {
       await this.#signIn(response, input.code, origin.startsWith("https:"));
       return;
     }
-    const { calls } = this.#visitorOf(request);
+    const visitor = this.#visitorOf(request);
+    if (path === "/api/voice") {
+      visitor.voice = voiceFrom(input);
+      this.#line.emit("change");
+      reply(response, 200, "application/json", "{}");
+      return;
+    }
     const by = { fallback: "visitor (test page)", suffix: " (test page)" };
-    const result = await act(this.#line, path.replace(/^\/api/, ""), input, by, calls);
+    const result = await act(this.#line, path.replace(/^\/api/, ""), input, by, visitor.calls);
     reply(response, 200, "application/json", JSON.stringify({ state: result }));
   }
 
@@ -92,6 +98,7 @@ export class TestPage {
     return {
       ...state,
       phoneCode: visitor.phoneCode,
+      voice: visitor.voice ?? this.#line.locales.default.voice,
       phoneNumber: this.#line.config.testPage.phoneNumber,
       closed: this.#line.limits.reached(),
     };

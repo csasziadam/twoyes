@@ -9,7 +9,8 @@ export const PHRASE_KEYS = [
   "menuDefault",
   "menuOther",
   "ready",
-  "newVoice",
+  "whatHappened",
+  "goOn",
   "emergency",
   "consequenceAuthority",
   "consequenceEmployer",
@@ -56,9 +57,6 @@ export function parseVoice(value: unknown): Voice | undefined {
   return VOICES.find((voice) => voice === value);
 }
 
-/** Works during the whole call, so no language can have it as its own key. */
-export const VOICE_KEY = "9";
-
 export interface Locale {
   /** Short id used in ENABLED_LANGUAGES, for example "pl". */
   id: string;
@@ -70,7 +68,7 @@ export interface Locale {
   digit: string;
   /** What a caller may say to ask for this language. */
   spokenNames: string[];
-  /** The voice a call starts with. */
+  /** The voice a call starts with, until the person on duty picks another one. */
   voice: Voice;
   /** ElevenLabs voice IDs of native speakers, from the voice list in Twilio's documentation. */
   voices: Record<Voice, string>;
@@ -82,6 +80,8 @@ export interface Locale {
   /** Who listens when the language is chosen, not detected, and with which of their models. */
   transcriptionProvider: Provider;
   speechModel: string;
+  /** What callers talk about. The recognition gets these words, so that it expects them. */
+  terms: string[];
   /** How to write each emergency number so that the voice reads it naturally. */
   spokenNumbers: Record<EmergencyNumber, string>;
   /** How the language model should address the caller in this language. */
@@ -152,7 +152,7 @@ export function validateLocale(raw: unknown, source: string): Locale {
   for (const key of TEXT_FIELDS) {
     if (typeof locale[key] !== "string" || locale[key] === "") problems.push(key);
   }
-  for (const key of ["spokenNames", "yes", "no", "hedge", "emergency", "human"] as const) {
+  for (const key of ["spokenNames", "terms", "yes", "no", "hedge", "emergency", "human"] as const) {
     if (!Array.isArray(locale[key]) || locale[key].length === 0) problems.push(key);
   }
   if (!VOICES.includes(locale.voice)) problems.push("voice");

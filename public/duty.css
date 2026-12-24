@@ -194,6 +194,59 @@ button:disabled {
   opacity: 0.5;
 }
 
+.voice {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0;
+  border: 0;
+}
+
+.voice legend {
+  float: left;
+  padding: 0;
+  margin-right: 0.35rem;
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
+.voice button {
+  padding: 0.35rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.voice button[aria-pressed="true"] {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.top .voice {
+  margin-left: auto;
+}
+
+#voices .voice {
+  padding: 0.35rem 0;
+}
+
+#voices legend {
+  min-width: 6rem;
+}
+
+aside .next {
+  margin-top: 1.75rem;
+}
+
+.steps .voice {
+  margin-top: 0.4rem;
+}
+
+.hint {
+  margin: 0.5rem 0;
+  color: var(--quiet);
+  font-size: 0.9rem;
+}
+
 .stop {
   flex: none;
   min-width: 10rem;

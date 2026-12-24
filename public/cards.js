@@ -90,8 +90,29 @@ function make(templateId) {
   return $(templateId).content.firstElementChild.cloneNode(true);
 }
 
+/** Two buttons, female and male. The one in use is pressed. */
+export function voiceButtons(holder, path) {
+  for (const button of holder.querySelectorAll("button")) {
+    button.addEventListener("click", async () => {
+      try {
+        await post(path, { voice: button.value });
+        showError("");
+      } catch (error) {
+        showError(`The voice was not changed: ${error.message}`);
+      }
+    });
+  }
+}
+
+export function showVoice(holder, voice) {
+  for (const button of holder.querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.value === voice));
+  }
+}
+
 function newCallCard(callSid) {
   const card = make("call");
+  voiceButtons(card.querySelector(".voice"), `/calls/${callSid}/voice`);
   const stop = card.querySelector(".stop");
   stop.addEventListener("click", async () => {
     stop.disabled = true;
@@ -208,6 +229,9 @@ function updateCall(call, approvals) {
 
   const stop = card.querySelector(".stop");
   stop.hidden = !live;
+  const voice = card.querySelector(".voice");
+  voice.hidden = !live;
+  showVoice(voice, call.voice);
 
   const alarms = [];
   if (call.emergency) alarms.push("Emergency: the caller was told which number to call.");

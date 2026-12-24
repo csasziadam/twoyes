@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import twilio from "twilio";
 import { type WebSocket, WebSocketServer } from "ws";
+import { type Ears, parseStream } from "./ears.ts";
 import { emergencyNumberFor } from "./emergency.ts";
 import { HttpError, handleWith, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
@@ -10,7 +11,7 @@ import { parseVoice } from "./locales.ts";
 import { callerOf, isOutbound, parseFromTwilio, parseHandoff } from "./relay.ts";
 import type { CallSession } from "./session.ts";
 import { TestPage } from "./testpage.ts";
-import { afterTwiml, dialledTwiml, refusedTwiml, relayUrl, startTwiml } from "./twiml.ts";
+import { afterTwiml, dialledTwiml, earsUrl, refusedTwiml, relayUrl, startTwiml } from "./twiml.ts";
 
 const MAX_MESSAGE = 64 * 1024;
 
@@ -60,7 +61,7 @@ export function createPublicServer(line: Line): Server {
       switch (url.pathname) {
         case "/voice":
           twiml = line.admit(params.CallSid ?? "", callerOf(parties))
-            ? startTwiml(config, locales, { outbound })
+            ? startTwiml(config, locales, { outbound, ears: line.hasEars(outbound) })
             : refusedTwiml(locales, emergencyNumber);
           break;
         case "/voice/after":
@@ -96,25 +97,52 @@ export function createPublicServer(line: Line): Server {
 
   const relay = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
   relay.on("connection", (socket) => serveCall(line, socket));
+  const ears = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+  ears.on("connection", (socket) => serveSound(line, socket));
 
   server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
-    const secure = relayUrl(config.publicUrl);
+    const { pathname } = new URL(request.url ?? "/", config.publicUrl);
+    const [side, secure] =
+      pathname === "/ears" ? [ears, earsUrl(config.publicUrl)] : [relay, relayUrl(config.publicUrl)];
     const allowed =
-      new URL(request.url ?? "/", config.publicUrl).pathname === "/relay" &&
+      ["/relay", "/ears"].includes(pathname) &&
       isFromTwilio(request, [secure, secure.replace(/^ws/, "http")]);
     if (!allowed) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
-    relay.handleUpgrade(request, socket, head, (ws) => relay.emit("connection", ws, request));
+    side.handleUpgrade(request, socket, head, (ws) => side.emit("connection", ws, request));
   });
   line.once("close", () => {
     // A server does not finish closing while a call is still connected.
-    for (const socket of relay.clients) socket.terminate();
-    relay.close();
+    for (const side of [relay, ears]) {
+      for (const socket of side.clients) socket.terminate();
+      side.close();
+    }
     testPage?.close();
   });
   return server;
+}
+
+/** Passes the sound of one call on to the second ears. */
+function serveSound(line: Line, socket: WebSocket): void {
+  let callSid = "";
+  let ears: Ears | undefined;
+  socket.on("message", (data) => {
+    const message = parseStream(data.toString());
+    if (message?.event === "media") ears?.hear(message.sound);
+    if (message?.event !== "start" || callSid) return;
+    callSid = message.callSid;
+    ears = line.startHearing(callSid);
+    // Once nobody listens any more, Twilio must not go on sending. This also keeps what a caller
+    // then says to a person between the two of them.
+    if (ears) ears.onClose = () => socket.close();
+    else socket.close();
+  });
+  socket.on("close", () => {
+    if (ears) line.stopHearing(callSid);
+  });
+  socket.on("error", (error) => console.error(`WebSocket: ${error.message}`));
 }
 
 /** Connects one WebSocket to one call. */

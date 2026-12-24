@@ -40,6 +40,8 @@ export interface Config {
   speechHints: string[];
   /** Recognisers to compare. Only calls that this line places itself can switch between them. */
   speechTrial: Recogniser[];
+  /** The second ears, see ears.ts. Off without a key. */
+  ears: { apiKey: string | undefined; model: string; waitMs: number };
   dutyPhone: string | undefined;
   twilio: { accountSid: string | undefined; authToken: string | undefined };
   llm: "scripted" | "bedrock";
@@ -119,6 +121,11 @@ export function loadConfig(env: Env): Config {
     turnDetection: oneOf(env, "TURN_DETECTION", ["true", "false"], "true") === "true",
     speechHints: list(env.SPEECH_HINTS || ""),
     speechTrial: list(env.SPEECH_TRIAL || "").map(parseRecogniser),
+    ears: {
+      apiKey: env.ELEVENLABS_API_KEY || undefined,
+      model: env.EARS_MODEL || "scribe_v2_realtime",
+      waitMs: integer(env, "EARS_WAIT_MS", 700),
+    },
     dutyPhone: env.DUTY_PHONE || undefined,
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID || undefined,

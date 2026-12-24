@@ -10,7 +10,8 @@ import { BedrockClient } from "./llm/bedrock.ts";
 import { FallbackClient } from "./llm/fallback.ts";
 import { ScriptedClient } from "./llm/scripted.ts";
 import type { LlmClient } from "./llm/types.ts";
-import { type Locales, loadLocales } from "./locales.ts";
+import { type Locales, loadLocales, type Voice } from "./locales.ts";
+import { Ears } from "./ears.ts";
 import { DecisionLog } from "./log.ts";
 import { Recorder } from "./measure.ts";
 import { callerOf, type SetupMessage, type ToTwilio } from "./relay.ts";
@@ -25,6 +26,8 @@ export interface Replaceable {
   llm?: LlmClient;
   control?: CallControl;
   courier?: Courier;
+  /** Where the second ears connect to. In local mode there are none without this. */
+  earsUrl?: string;
 }
 
 export class Line extends EventEmitter<{ change: []; close: [] }> {
@@ -42,6 +45,8 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
   readonly #control: CallControl;
   readonly #courier: Courier;
   readonly #sessions = new Map<string, CallSession>();
+  readonly #earsUrl: string | undefined;
+  readonly #ears = new Map<string, Ears>();
 
   constructor(config: Config, replace: Replaceable = {}) {
     super();
@@ -52,7 +57,11 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
     const { accessCode } = config.testPage;
     this.visitors = accessCode ? new Visitors(accessCode) : undefined;
     this.recorder = config.measure ? new Recorder(config.dataDir) : undefined;
+    this.#earsUrl = replace.earsUrl;
     this.#store = new Store(config.dataDir);
+    for (const locale of this.locales.list) {
+      locale.voice = this.#store.voices[locale.id] ?? locale.voice;
+    }
     this.#control = replace.control ?? createControl(config);
     this.#courier = replace.courier ?? createCourier(config);
     this.llm = replace.llm ?? createModel(config);
@@ -105,7 +114,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
     if (this.#sessions.has(setup.callSid)) throw new Error("This call already has a session");
     const { config, locales, log, brake, llm, limits, visitors } = this;
     const { callSid } = setup;
-    const session = new CallSession(setup, send, {
+    const session: CallSession = new CallSession(setup, send, {
       locales,
       log,
       brake,
@@ -117,14 +126,24 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
       detectLanguage: config.languageMode === "detect",
       speechHints: config.speechHints,
       speechTrial: setup.outbound ? config.speechTrial : [],
+      secondEars: {
+        words: (twilio) => (this.#ears.has(callSid) ? this.#wordsOf(callSid, twilio) : undefined),
+        listenFor: ({ id, terms }) =>
+          this.#ears.get(callSid)?.listenFor(id, [...config.speechHints, ...terms]),
+      },
       canTransfer: config.dutyPhone !== undefined,
       claimTestCall: visitors && ((phoneCode) => {
-        const isKnown = visitors.claim(phoneCode, callSid);
-        if (isKnown) limits.forgive(callSid);
-        return isKnown;
+        const visitor = visitors.claim(phoneCode, callSid);
+        if (!visitor) return false;
+        limits.forgive(callSid);
+        if (visitor.voice) session.useVoice(visitor.voice);
+        return true;
       }),
       onModelRequest: () => limits.countModelRequest(),
-      onEnded: () => limits.ended(callSid),
+      onEnded: () => {
+        limits.ended(callSid);
+        this.stopHearing(callSid);
+      },
       onChange: () => this.emit("change"),
     });
     limits.connected(callSid, callerOf(setup));
@@ -137,8 +156,50 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
     return session;
   }
 
+  /** Does the sound of a call go to the second ears too? */
+  hasEars(outbound: boolean): boolean {
+    const { ears, mode, languageMode, speechTrial } = this.config;
+    if (!ears.apiKey || languageMode === "detect") return false;
+    if (outbound && speechTrial.length > 0) return false;
+    return mode === "live" || this.#earsUrl !== undefined;
+  }
+
+  /** The sound of a call begins, a moment before the call itself. */
+  startHearing(callSid: string): Ears | undefined {
+    const { apiKey, model, waitMs } = this.config.ears;
+    const isOver = this.#sessions.has(callSid) && this.#sessions.get(callSid)?.view.state !== "live";
+    if (!apiKey || !this.hasEars(false) || isOver || this.#ears.has(callSid)) return undefined;
+    const ears = new Ears({ apiKey, model, waitMs }, this.config.speechHints, this.#earsUrl);
+    this.#ears.set(callSid, ears);
+    return ears;
+  }
+
+  stopHearing(callSid: string): void {
+    this.#ears.get(callSid)?.close();
+    this.#ears.delete(callSid);
+  }
+
+  async #wordsOf(callSid: string, twilio: string): Promise<string | undefined> {
+    const askedAt = performance.now();
+    const ears = await this.#ears.get(callSid)?.words();
+    const ms = Math.round(performance.now() - askedAt);
+    this.recorder?.add(callSid, "ears", { twilio, ears, ms });
+    return ears;
+  }
+
+  /** The voice that calls in this language start with from now on. False: no such language. */
+  setVoice(language: string, voice: Voice): boolean {
+    const locale = this.locales.byId(language);
+    if (!locale) return false;
+    this.#store.keepVoice(language, voice);
+    locale.voice = voice;
+    this.emit("change");
+    return true;
+  }
+
   close(): void {
     for (const session of this.#sessions.values()) session.close();
+    for (const callSid of this.#ears.keys()) this.stopHearing(callSid);
     this.brake.close();
     this.emit("close");
   }

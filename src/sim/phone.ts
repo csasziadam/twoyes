@@ -68,6 +68,13 @@ function attributesOf(twiml: string, tag: string): Record<string, string> {
 
 export class CallOver extends Error {}
 
+async function opened(socket: WebSocket): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    socket.once("open", resolve);
+    socket.once("error", reject);
+  });
+}
+
 export class FakePhone {
   static readonly #inCall = new Map<string, FakePhone>();
   /** What Twilio's REST API does to a running call. */
@@ -90,6 +97,9 @@ export class FakePhone {
   readonly #options: PhoneOptions;
   /** Missing if the line did not take the call. */
   #socket: WebSocket | undefined;
+  /** Missing if the line does not want the sound of the call. */
+  #sound: WebSocket | undefined;
+  #held: Record<string, unknown>[] | undefined;
   #actionUrl = "";
   /** The settings of each language, as Twilio would have them at this moment. */
   readonly #languages = new Map<string, LanguageSettings>();
@@ -121,11 +131,20 @@ export class FakePhone {
     return phone;
   }
 
-  say(text: string, lang = this.listensFor): void {
+  /** With `misheard`, Twilio's recognition gets it wrong. The sound still has the real words. */
+  say(text: string, lang = this.listensFor, misheard = text): void {
     this.#add({ who: "caller", text, lang, interruptible: true });
     this.beginsToTalk();
+    this.#sendSound(text);
+    // The words come after the sound: a recognition always needs a moment.
+    if (this.isOverheard) this.#hold(10);
     this.stopsTalking();
-    this.#send({ type: "prompt", voicePrompt: text, lang, last: true });
+    this.#send({ type: "prompt", voicePrompt: misheard, lang, last: true });
+  }
+
+  /** Is the line still listening to the sound itself? */
+  get isOverheard(): boolean {
+    return this.#sound?.readyState === WebSocket.OPEN;
   }
 
   beginsToTalk(): void {
@@ -226,6 +245,7 @@ export class FakePhone {
       return;
     }
     this.#actionUrl = attributesOf(twiml, "Connect").action ?? "";
+    await this.#startSound(attributesOf(twiml, "Stream").url);
     if (this.#options.refusesFailover && twiml.includes("<Failover>")) {
       const failed = { SessionStatus: "failed", ErrorCode: "64101" };
       return this.#connect(await this.#post(this.#actionUrl, failed));
@@ -247,17 +267,12 @@ export class FakePhone {
     if (relay.hints) this.#settings(this.listensFor).hints = relay.hints;
     const parameters = twiml.matchAll(/<Parameter name="([^"]*)" value="([^"]*)"/g);
     const customParameters = Object.fromEntries([...parameters].map(([, name, value]) => [name, value]));
-    const { localUrl } = this.#options;
-    const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
-    const socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
+    const socket = this.#open(url);
     this.#socket = socket;
     FakePhone.#inCall.set(this.callSid, this);
     socket.on("message", (data) => this.#receive(data.toString()));
     socket.on("close", () => void this.#afterSession());
-    await new Promise<void>((resolve, reject) => {
-      socket.once("open", resolve);
-      socket.once("error", reject);
-    });
+    await opened(socket);
     this.#send({
       type: "setup",
       sessionId: `VX${randomBytes(16).toString("hex")}`,
@@ -269,6 +284,42 @@ export class FakePhone {
       callStatus: "RINGING",
       customParameters,
     });
+  }
+
+  /** Everything from now on arrives a little later, still in the same order. */
+  #hold(ms: number): void {
+    if (this.#held) return;
+    this.#held = [];
+    setTimeout(() => {
+      const messages = this.#held ?? [];
+      this.#held = undefined;
+      for (const message of messages) this.#send(message);
+    }, ms);
+  }
+
+  #open(url: string): WebSocket {
+    const { localUrl, sign } = this.#options;
+    const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
+    return new WebSocket(local, { headers: sign?.(url, {}) ?? {} });
+  }
+
+  async #startSound(url: string | undefined): Promise<void> {
+    if (!url) return;
+    this.#sound = this.#open(url);
+    await opened(this.#sound);
+    const { callSid } = this;
+    this.#sound.send(JSON.stringify({ event: "connected", protocol: "Call", version: "1.0.0" }));
+    this.#sound.send(JSON.stringify({ event: "start", start: { callSid, tracks: ["inbound"] } }));
+  }
+
+  /** Letters instead of sound. See scribe.ts for the other end. */
+  #sendSound(text: string): void {
+    if (!this.isOverheard) return;
+    const bytes = Buffer.from(text, "utf8");
+    for (let i = 0; i < bytes.length; i += 160) {
+      const payload = bytes.subarray(i, i + 160).toString("base64");
+      this.#sound?.send(JSON.stringify({ event: "media", media: { track: "inbound", payload } }));
+    }
   }
 
   #receive(raw: string): void {
@@ -385,6 +436,7 @@ export class FakePhone {
   }
 
   #send(message: Record<string, unknown>): void {
-    this.#socket?.send(JSON.stringify(message));
+    if (this.#held) this.#held.push(message);
+    else if (this.#socket?.readyState === WebSocket.OPEN) this.#socket.send(JSON.stringify(message));
   }
 }

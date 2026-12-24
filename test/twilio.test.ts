@@ -24,8 +24,8 @@ test("an incoming call is connected to our WebSocket", () => {
 
 test("names to expect reach the speech recognition", () => {
   const twiml = startTwiml(config({ SPEECH_HINTS: "Venlo, Den Bosch" }), locales);
-  assert.match(twiml, /<ConversationRelay [^>]*hints="Venlo,Den Bosch"/);
-  assert.doesNotMatch(startTwiml(config(), locales), /hints/);
+  assert.match(twiml, /<ConversationRelay [^>]*hints="Venlo,Den Bosch,wages,/);
+  assert.match(startTwiml(config(), locales), /hints="wages,/, "the words of the trade are always there");
 });
 
 const TRIAL = {

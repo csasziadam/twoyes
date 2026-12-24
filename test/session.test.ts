@@ -319,7 +319,7 @@ test("names to expect are sent again when the language changes", () => {
     type: "language",
     ttsLanguage: "pl-PL",
     transcriptionLanguage: "pl-PL",
-    hints: "Venlo,Den Bosch",
+    hints: ["Venlo", "Den Bosch", ...c.line.locales.byId("pl")!.terms].join(","),
   });
   c.line.close();
 });
@@ -356,6 +356,7 @@ test("a caller can change the language with a key, a word, or by speaking it", a
     type: "language",
     ttsLanguage: "pl-PL",
     transcriptionLanguage: "pl-PL",
+    hints: c.line.locales.byId("pl")!.terms.join(","),
   });
   c.line.close();
 
@@ -498,38 +499,86 @@ test("a yes that was pressed inside a phone code is not a yes to sending", async
   c.line.close();
 });
 
-test("the caller can change the voice at any time, for every language", async () => {
-  const c = call([[SAVE], ["Saved."], [SEND], [tool("change_voice", { to: "female" })]]);
-  const voices = () => c.sent.filter((m) => m.type === "config").at(-1)?.language;
+test("the voice changes in the browser, in every language and without a word", async () => {
+  const c = call([[SAVE], ["Saved."], [SEND]]);
   const { list } = c.line.locales;
   c.press("9");
-  assert.deepEqual(voices(), list.map((l) => ({ code: l.code, voice: l.voices.female })));
-  assert.match(c.speech(), /^<config>Okay, I'll use this voice/, "the new voice says so itself");
-  c.press("9");
-  assert.deepEqual(voices(), list.map((l) => ({ code: l.code, voice: l.voices.male })));
-
-  await c.says("Yes, that is right.");
-  await c.says("Send it to the inspectorate.");
-  assert.equal(c.approval()?.state, "awaiting_caller");
+  assert.deepEqual(c.sent, [], "the phone has no key for it");
+  c.session.useVoice("female");
+  assert.deepEqual(c.sent, [
+    { type: "config", language: list.map((l) => ({ code: l.code, voice: l.voices.female })) },
+  ]);
+  assert.equal(c.session.view.voice, "female");
+  c.press("2");
+  assert.equal(c.session.voice, "female", "it stays for the next language");
+  c.session.stop("Robin");
   c.sent.length = 0;
-  await c.says("Could I have a woman's voice instead?");
-  assert.equal([voices()].flat()[0]?.voice, list[0]!.voices.female);
-  assert.match(c.speech(), /this voice.*Say yes or no/, "the open question is asked again");
-  assert.equal(c.approval()?.state, "awaiting_caller", "changing the voice is not an answer");
+  c.session.useVoice("male");
+  assert.deepEqual(c.sent, [], "a stopped call stays quiet");
   c.line.close();
 });
 
-test("in an emergency a new language brings the number again, not an offer of voices", async () => {
+test("the voice for a language is kept, and does not touch a running call", () => {
+  const c = call();
+  assert.equal(c.line.setVoice("hu", "female"), true);
+  assert.equal(c.line.setVoice("xx", "female"), false);
+  c.press("4");
+  assert.equal(c.session.voice, "male");
+  const again = new Line(c.line.config, { llm: c.llm });
+  assert.equal(again.locales.byId("hu")?.voice, "female", "also after a restart");
+  assert.equal(again.locales.byId("en")?.voice, "male");
+  again.close();
+  c.line.close();
+});
+
+test("a new language is confirmed even if the caller is still making noise", () => {
+  const c = call();
+  c.press("5");
+  const [change, confirmed, question] = c.sent;
+  assert.equal(change?.type, "language");
+  assert.deepEqual(
+    [confirmed, question].map((m) => m?.type === "text" && [m.token, m.interruptible]),
+    [
+      ["Goed, we spreken Nederlands.", false],
+      ["Wat is er gebeurd?", undefined],
+    ],
+  );
+  c.line.close();
+});
+
+test("cut off by a noise, the line soon says that it is listening", async () => {
+  const c = call([["Where is it?"]]);
+  const noise = (on: boolean) => c.session.handle({ type: "caller-talking", on });
+  const cutOff = () =>
+    c.session.handle({ type: "interrupt", utteranceUntilInterrupt: "", durationUntilInterruptMs: 0 });
+  c.press("5");
+  c.sent.length = 0;
+  noise(true);
+  cutOff();
+  noise(false);
+  await sleep(1_300);
+  assert.equal(c.speech(), "Ik luister. Gaat u verder.");
+
+  c.sent.length = 0;
+  noise(true);
+  cutOff();
+  noise(false);
+  await c.says("Mijn kamer is koud.", "nl-NL");
+  await sleep(1_300);
+  assert.equal(c.speech(), "Where is it?", "words came, so there is nothing to ask");
+  c.line.close();
+});
+
+test("in an emergency a new language brings the number again, not a question", async () => {
   const c = call([[tool("switch_language", { language: "en" })]]);
   await c.says("There is a fire in our house.");
   c.sent.length = 0;
   c.press("2");
   assert.match(c.speech(), /<language>.*zadzwonić pod 112/);
-  assert.doesNotMatch(c.speech(), /głos|9/);
+  assert.doesNotMatch(c.speech(), /Co się stało/);
   c.sent.length = 0;
   await c.says("English is better for me.", "pl-PL");
   assert.match(c.speech(), /<language>.*call 1 1 2 now/, "also when the model switches");
-  assert.doesNotMatch(c.speech(), /press 9/);
   c.line.close();
 });
 

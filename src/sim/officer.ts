@@ -42,6 +42,16 @@ export class FakeOfficer {
     return this.#post(`/api/calls/${callSid}/stop`, {});
   }
 
+  /** Another voice for a call that is running. */
+  async voice(callSid: string, voice: string): Promise<number> {
+    return this.#post(`/api/calls/${callSid}/voice`, { voice });
+  }
+
+  /** The voice that calls in this language start with. */
+  async voiceFor(language: string, voice: string): Promise<number> {
+    return this.#post(`/api/voices/${language}`, { voice });
+  }
+
   /** Returns the HTTP status: 200, or 409 if there is nothing left to decide. */
   async decide(approvalId: string, approve: boolean): Promise<number> {
     return this.#post(`/api/approvals/${approvalId}`, { approve });

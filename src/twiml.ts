@@ -23,6 +23,11 @@ export function relayUrl(publicUrl: string): string {
   return `${publicUrl.replace(/^http/, "ws")}/relay`;
 }
 
+/** Where Twilio sends the sound of a call for the second ears. */
+export function earsUrl(publicUrl: string): string {
+  return `${publicUrl.replace(/^http/, "ws")}/ears`;
+}
+
 const BACKUP = { transcriptionProvider: "Google", speechModel: "long" };
 
 /** Only a call that the line places itself can compare recognisers, never one that comes in. */
@@ -34,9 +39,13 @@ function isTrial(config: Config, outbound: boolean): boolean {
 export function startTwiml(
   config: Config,
   locales: Locales,
-  { isRetry = false, outbound = false } = {},
+  { isRetry = false, outbound = false, ears = false } = {},
 ): string {
   const response = new twilio.twiml.VoiceResponse();
+  // Goes on during the whole call, so a second start would be one too many.
+  if (ears && !isRetry) {
+    response.start().stream({ name: "ears", url: earsUrl(config.publicUrl), track: "inbound_track" });
+  }
   const connect = response.connect({
     action: `${config.publicUrl}/voice/after${isRetry ? "?retry=1" : ""}`,
     method: "POST",
@@ -68,9 +77,7 @@ export function startTwiml(
   if (!detect && config.turnDetection) attributes.turnDetection = "true";
   // Twilio keeps hints per language. After a change of language the session sends them again.
   // On a trial call only the recognisers that are meant to know the names get them.
-  if (!detect && !trial && config.speechHints.length > 0) {
-    attributes.hints = config.speechHints.join(",");
-  }
+  if (!detect && !trial) attributes.hints = [...config.speechHints, ...first.terms].join(",");
   // The speaker events tell us when the caller goes on talking after a pause.
   attributes.events = trial && !isRetry ? "speaker-events config-updated" : "speaker-events";
 

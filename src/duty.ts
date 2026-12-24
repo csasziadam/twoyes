@@ -3,7 +3,7 @@
  * whoever sits at this computer is on duty.
  */
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import { act, consoleState, Feed, parseJson, sendFile } from "./console.ts";
+import { act, consoleState, Feed, parseJson, sendFile, voiceFrom } from "./console.ts";
 import { HttpError, handleWith, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
 
@@ -37,6 +37,12 @@ export function createDutyServer(line: Line): Server {
       if (request.headers["x-safeline-duty"] !== "1") throw new HttpError(403, "Missing header");
       if (!path.startsWith("/api/")) throw new HttpError(404, "Not found");
       const input = parseJson(await readBody(request));
+      const language = path.match(/^\/api\/voices\/(\w+)$/)?.[1];
+      if (language) {
+        if (!line.setVoice(language, voiceFrom(input))) throw new HttpError(404, "No such language");
+        reply(response, 200, "application/json", "{}");
+        return;
+      }
       const result = await act(line, path.slice("/api".length), input, {
         fallback: "person on duty",
       });

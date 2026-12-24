@@ -16,9 +16,7 @@ import {
   type Locale,
   type Locales,
   type PhraseKey,
-  parseVoice,
   phrase,
-  VOICE_KEY,
   type Voice,
 } from "./locales.ts";
 import type { DecisionLog } from "./log.ts";
@@ -51,6 +49,11 @@ export interface SessionDeps {
   detectLanguage: boolean;
   /** Names the speech recognition should expect, see `Config`. */
   speechHints: readonly string[];
+  /** Better words than Twilio's, see ears.ts. Undefined if nobody else is listening. */
+  secondEars: {
+    words: (twilio: string) => Promise<string | undefined> | undefined;
+    listenFor: (locale: Locale) => void;
+  };
   /** Recognisers the caller can switch between. Empty except on a trial call. */
   speechTrial: readonly Recogniser[];
   canTransfer: boolean;
@@ -72,6 +75,7 @@ export interface CallView {
   callSid: string;
   from: string;
   language: string;
+  voice: Voice;
   startedAt: string;
   state: "live" | "stopped" | "with_person" | "ended";
   emergency: boolean;
@@ -111,6 +115,8 @@ const MODEL_TIMEOUT_MS = 12_000;
 const NO_WORDS_MS = 250;
 /** The longest that an answer waits for a caller who goes on talking. */
 const MAX_TALKING_MS = 5_000;
+/** After we were cut off and the caller is quiet again: how long to wait for their words. */
+const GO_ON_MS = 1_200;
 const MAX_CODE_TRIES = 3;
 /** After a pause this long, a key is no longer part of a phone code. */
 const CODE_PAUSE_MS = 5_000;
@@ -155,12 +161,19 @@ export class CallSession {
   /** A key press counts as consent only after the consequence has been heard. */
   #consentFrom = 0;
   #silenceTimer: NodeJS.Timeout | undefined;
+  /** We were cut off, and no words have come since. */
+  #wasCutOff = false;
+  #goOnTimer: NodeJS.Timeout | undefined;
   #holdTimer: NodeJS.Timeout | undefined;
   #finishTimer: NodeJS.Timeout | undefined;
   #hardStopTimer: NodeJS.Timeout | undefined;
   #timeLimit: NodeJS.Timeout | undefined;
   /** What the caller chose. Until then every language has its own default. */
-  #voice: Voice | undefined;
+  /** The voice of each language, by its short id. Fixed when the call begins. */
+  readonly #voices: Map<string, Voice>;
+  /** The second ears are thinking. What comes in meanwhile has to wait its turn. */
+  #isListening = false;
+  #later: FromTwilio[] = [];
   readonly #startedAt = Date.now();
   /** Trial calls only: which recogniser listens. Before the first change it is the language's own. */
   #recogniser = -1;
@@ -180,11 +193,13 @@ export class CallSession {
     this.#send = send;
     this.#callerPhone = callerOf(setup);
     this.#locale = deps.locales.default;
+    this.#voices = new Map(deps.locales.list.map(({ id, voice }) => [id, voice]));
     this.emergencyNumber = emergencyNumberFor(setup);
     this.view = {
       callSid: setup.callSid,
       from: maskPhone(this.#callerPhone),
       language: this.#locale.name,
+      voice: this.#locale.voice,
       startedAt: new Date().toISOString(),
       state: "live",
       emergency: false,
@@ -204,11 +219,15 @@ export class CallSession {
   }
 
   get voice(): Voice {
-    return this.#voice ?? this.#locale.voice;
+    return this.#voices.get(this.#locale.id) ?? this.#locale.voice;
   }
 
   handle(message: FromTwilio): void {
     if (this.view.state !== "live" || this.#finishing) return;
+    if (this.#isListening) {
+      this.#later.push(message);
+      return;
+    }
     try {
       this.#handle(message);
     } catch (error) {
@@ -222,7 +241,7 @@ export class CallSession {
     switch (message.type) {
       case "prompt":
         if (message.last && message.voicePrompt.trim()) {
-          this.#onSpeech(message.voicePrompt.trim(), message.lang);
+          this.#listenTwice(message.voicePrompt.trim(), message.lang);
         }
         break;
       case "dtmf":
@@ -233,6 +252,10 @@ export class CallSession {
         break;
       case "caller-talking":
         this.#talkingUntil = Date.now() + (message.on ? MAX_TALKING_MS : NO_WORDS_MS);
+        clearTimeout(this.#goOnTimer);
+        if (this.#wasCutOff && !message.on) {
+          this.#goOnTimer = setTimeout(() => this.#goOn(), GO_ON_MS);
+        }
         break;
       case "error":
         console.error(`[${this.callSid}] Twilio reported: ${message.description}`);
@@ -261,6 +284,17 @@ export class CallSession {
       // The call is already stopped. A full disk must not undo that.
       console.error(`[${this.callSid}] STOP worked but could not be logged: ${error}`);
     }
+  }
+
+  /** Chosen in the browser, never on the phone. From the next sentence on, in every language. */
+  useVoice(voice: Voice): void {
+    if (this.view.state !== "live" || voice === this.voice) return;
+    const { list } = this.#deps.locales;
+    for (const { id } of list) this.#voices.set(id, voice);
+    this.view.voice = voice;
+    const language = list.map(({ code, voices }) => ({ code, voice: voices[voice] }));
+    this.#emit({ type: "config", language });
+    this.#deps.onChange();
   }
 
   /** The WebSocket is gone: the caller hung up, or Twilio ended the session as we asked. */
@@ -299,11 +333,45 @@ export class CallSession {
 
   // --- What the caller does -------------------------------------------------------------
 
-  #onSpeech(text: string, lang: string): void {
+  /** Twilio says that the caller has finished. Did somebody understand them better? */
+  #listenTwice(text: string, lang: string): void {
     const heardAt = performance.now();
+    const better = this.#deps.secondEars.words(text);
+    if (!better || this.#isClear(text)) {
+      this.#onSpeech(text, lang, heardAt);
+      return;
+    }
+    // The caller went on talking, so what we were about to say no longer fits.
+    if (!this.#turn?.saving) this.#abandonTurn();
+    this.#isListening = true;
+    void better.then((words) => {
+      this.#isListening = false;
+      const later = this.#later.splice(0);
+      if (this.view.state !== "live") return;
+      try {
+        this.#onSpeech(words ?? text, lang, heardAt);
+      } catch (error) {
+        console.error(`[${this.callSid}] ${error}`);
+        this.#say("technical");
+      }
+      for (const message of later) this.handle(message);
+    });
+  }
+
+  /** Danger, a wish for a person, and a yes or no that was asked for: no time to lose. */
+  #isClear(text: string): boolean {
+    if (soundsLikeDanger(text, this.#locale, this.#english)) return true;
+    if (containsAny(text, this.#locale.human) || containsAny(text, this.#english.human)) return true;
+    const isAsked = this.#deps.brake.open(this.callSid)?.state === "awaiting_caller";
+    return isAsked && readAnswer(text, this.#locale) !== "unclear";
+  }
+
+  #onSpeech(text: string, lang: string, heardAt: number): void {
     // Speech only reaches us when our own voice is quiet, so our guess can be corrected here.
     this.#heardAt = Date.now();
     this.#talkingUntil = 0;
+    this.#wasCutOff = false;
+    clearTimeout(this.#goOnTimer);
     this.#mayBeRefused = false;
     this.#callerIsHere();
     if (this.#turn?.saving && this.#canWaitForSaving(text)) {
@@ -357,11 +425,6 @@ export class CallSession {
       this.#toPerson();
       return;
     }
-    if (digit === VOICE_KEY) {
-      this.#addLine("caller", `[key ${digit}]`);
-      this.#changeVoice();
-      return;
-    }
     if (digit === RECOGNISER_KEY && this.#deps.speechTrial.length > 0) {
       this.#addLine("caller", `[key ${digit}]`);
       this.#nextRecogniser();
@@ -382,18 +445,6 @@ export class CallSession {
     this.#abandonTurn();
     this.#addLine("caller", `[key ${digit}]`);
     this.#continueIn(locale);
-  }
-
-  /** Switches to the voice the caller asked for, or else to the other one, in every language. */
-  #changeVoice(wanted?: Voice): void {
-    const { brake, locales } = this.#deps;
-    this.#abandonTurn();
-    const voice = wanted ?? (this.voice === "female" ? "male" : "female");
-    this.#voice = voice;
-    const language = locales.list.map(({ code, voices }) => ({ code, voice: voices[voice] }));
-    this.#emit({ type: "config", language });
-    this.#say("newVoice");
-    if (brake.open(this.callSid)?.state === "awaiting_caller") this.#say("yesOrNo");
   }
 
   /** Lets the next recogniser on the list listen, so that one trial call can compare them all. */
@@ -458,9 +509,22 @@ export class CallSession {
     return true;
   }
 
+  /**
+   * A cough or a voice nearby cut us off, and no words came. Without this both sides would wait
+   * for each other until the silence is long enough to ask.
+   */
+  #goOn(): void {
+    if (this.view.state !== "live" || this.#finishing || !this.#wasCutOff) return;
+    this.#wasCutOff = false;
+    const open = this.#deps.brake.open(this.callSid)?.state;
+    if (this.#turn || open === "awaiting_duty") return;
+    this.#say(open === "awaiting_caller" ? "yesOrNo" : "goOn");
+  }
+
   #onInterrupt(heard: string): void {
     this.#callerIsHere();
     this.#heardAt = Date.now();
+    this.#wasCutOff = true;
     if (this.#turn?.saving) {
       this.#cutShort(this.#turn, heard);
       return;
@@ -724,10 +788,6 @@ export class CallSession {
         return { result };
       }
 
-      case "change_voice": {
-        const wanted = parseVoice(field("to"));
-        return { result: "The voice is changed.", then: () => this.#changeVoice(wanted) };
-      }
 
       case "end_call":
         if (this.view.emergency) return refuse("Never hang up during an emergency.");
@@ -965,13 +1025,18 @@ export class CallSession {
   #continueIn(locale: Locale): void {
     this.#useLanguage(locale);
     if (this.view.emergency) this.#say("emergency", { interruptible: false });
-    else this.#say("ready");
+    else {
+      // Somebody who presses a key while they talk would otherwise cut this off, and hear nothing.
+      this.#say("ready", { interruptible: false });
+      this.#say("whatHappened");
+    }
   }
 
   #useLanguage(locale: Locale | undefined): void {
     if (!locale) return;
     const isNew = locale !== this.#locale;
     if (isNew || !this.#languageChosen) {
+      this.#deps.secondEars.listenFor(locale);
       this.#deps.log.append("call.language", this.callSid, { language: locale.id });
     }
     this.#languageChosen = true;
@@ -979,10 +1044,12 @@ export class CallSession {
     // Twilio keeps a recogniser for each language, so the new one starts with its own.
     if (isNew) this.#recogniser = -1;
     this.view.language = locale.name;
+    this.view.voice = this.voice;
     // With detection, Twilio already listens for all languages at once.
     if (isNew && !this.#deps.detectLanguage) {
       // On a trial call the names go only to the recognisers that are meant to know them.
-      const hints = this.#deps.speechTrial.length > 0 ? "" : this.#deps.speechHints.join(",");
+      const { speechTrial, speechHints } = this.#deps;
+      const hints = speechTrial.length > 0 ? "" : [...speechHints, ...locale.terms].join(",");
       this.#emit({
         type: "language",
         ttsLanguage: locale.code,
@@ -1002,6 +1069,7 @@ export class CallSession {
       reportId: this.view.report?.id,
       requests,
       cannotSend: ACTION_KINDS.filter((kind) => !this.#canSend(kind)),
+      places: this.#deps.speechHints,
       slipped: this.#slipped,
     });
   }
@@ -1017,6 +1085,7 @@ export class CallSession {
 
   #countSpeakingTime(text: string): void {
     const duration = text.length * this.#deps.timings.msPerCharacter;
+    this.#wasCutOff = false;
     this.#heardAt = Math.max(this.#heardAt, Date.now()) + duration;
     this.#waitForCaller();
   }
@@ -1051,6 +1120,7 @@ export class CallSession {
 
   #clearTimers(): void {
     clearTimeout(this.#silenceTimer);
+    clearTimeout(this.#goOnTimer);
     clearTimeout(this.#finishTimer);
     clearTimeout(this.#timeLimit);
     clearInterval(this.#holdTimer);

@@ -1,4 +1,8 @@
-import { $, connect, post, showError } from "./cards.js";
+import { $, connect, post, showError, showVoice, voiceButtons } from "./cards.js";
+
+const voice = $("call").content.querySelector(".voice").cloneNode(true);
+$("voice").append(voice);
+voiceButtons(voice, "/voice");
 
 const CLOSED = {
   callsAtOnce: "All lines are busy right now. Please try again in a few minutes.",
@@ -13,7 +17,8 @@ function show(signedIn) {
 function start() {
   show(true);
   connect({
-    onState: ({ phoneCode, phoneNumber, closed, calls }) => {
+    onState: ({ phoneCode, phoneNumber, closed, calls, voice: chosen }) => {
+      showVoice(voice, chosen);
       $("phone-code").textContent = phoneCode;
       $("phone").textContent = phoneNumber ?? "SafeLine";
       const live = calls.some((call) => call.state === "live");

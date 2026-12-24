@@ -15,10 +15,12 @@ import { readLocaleFiles } from "../locales.ts";
 import { measure } from "../measure.ts";
 import { FakeOfficer } from "./officer.ts";
 import { FakePhone, type PhoneOptions } from "./phone.ts";
+import { FAKE_KEY, FakeScribe } from "./scribe.ts";
 
 interface Scene {
   app: App;
   officer: FakeOfficer;
+  scribe: FakeScribe;
   dial(options?: PhoneOptions): Promise<FakePhone>;
   check(what: string, ok: boolean): void;
   sentMessages(): number;
@@ -64,6 +66,9 @@ const setups: Record<string, Setup> = {
   },
   "Polish: the first model hangs, the backup answers": {
     llm: new FallbackClient(stuck, new ScriptedClient(10), 100),
+  },
+  "Hungarian: Twilio mishears, the second ears do not": {
+    env: { ELEVENLABS_API_KEY: FAKE_KEY, SPEECH_HINTS: "Venlo,Tilburg", MEASURE: "true" },
   },
   "All lines are busy": { env: { MAX_CALLS_AT_ONCE: "1" } },
   "Trial call: four recognisers, then STOP": { env: TRIAL },
@@ -263,26 +268,54 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("the call is stopped", (await phone.ends()).includes("has stopped this call"));
   },
 
-  async "The caller changes the voice, with a key and by asking"({ officer, dial, check }) {
+  async "The voice is chosen in the browser, never on the phone"({ officer, dial, check }) {
     const english = locale("en").voices;
     const { voices: polish, sayVoices } = locale("pl");
+    check("the voice for Polish calls is accepted", (await officer.voiceFor("pl", "male")) === 200);
     const phone = await dial();
     const greeting = await phone.hears(/automated assistant/);
-    check("the call starts at once, with the default voice", greeting.voice === english.male);
-    phone.press("1");
-    await phone.hears(/press 9/);
+    check("English still starts with its own voice", greeting.voice === english.male);
     phone.press("9");
-    check("key 9 gives the other voice", (await phone.hears(/this voice/)).voice === english.female);
-    phone.say("They haven't paid me for three weeks.");
-    check("the voice stays", (await phone.hears(/Where is this/)).voice === english.female);
     phone.press("2");
-    check("in the next language too", (await phone.hears(/Co się stało/)).voice === polish.female);
-    phone.say("Poproszę męski głos.");
-    check("asking for it works as well", (await phone.hears(/tym głosem/)).voice === polish.male);
+    check("Polish starts with the chosen one", (await phone.hears(/rozmawiamy po polsku/)).voice === polish.male);
+    await phone.hears(/Co się stało/);
+    check("key 9 does nothing", !phone.lines.some((l) => l.voice === english.female));
+    check("nothing on the phone is about voices", !phone.lines.some((l) => /voice|głos|stem\b|hang/i.test(l.text)));
+    check("a click during the call works", (await officer.voice(phone.callSid, "female")) === 200);
+    phone.say("W pokoju mieszka nas ośmiu i nie ma ogrzewania.");
+    check("from the next sentence on", (await phone.hears(/Gdzie to jest/)).voice === polish.female);
     await officer.stop(phone.callSid);
     await phone.ends();
-    const closing = phone.lines.at(-1);
-    check("the sentence after STOP has a male voice too", closing?.voice === sayVoices.male);
+    check("the sentence after STOP has it too", phone.lines.at(-1)?.voice === sayVoices.female);
+  },
+
+  async "Hungarian: Twilio mishears, the second ears do not"({ app, scribe, officer, dial, check }) {
+    const phone = await dial();
+    await phone.hears(/automated assistant/);
+    check("the sound goes to the second ears", phone.isOverheard && scribe.sessions.length === 1);
+    phone.press("4");
+    await phone.hears(/Mi történt/);
+    phone.say("Három hete nem kapok fizetést.", "hu-HU", "Három hete nem kapok függezést.");
+    await phone.hears(/Hol történt/);
+    phone.say(
+      "Egy raktárban, Venlóban, a cég neve Northfield Packing.",
+      "hu-HU",
+      "Egy raktárban, Velonban, a cég neve Notefill Tacking.",
+    );
+    const readBack = await phone.hears(/Jól értettem\?/);
+    check("the wages are right", readBack.text.includes("fizetést"));
+    check("the town and the company are right", /Venlóban.*Northfield Packing/.test(readBack.text));
+    const { language, format, terms } = scribe.sessions.at(-1)!;
+    check("it listens for Hungarian, as the phone sounds", language === "hu" && format === "ulaw_8000");
+    check("it knows the towns and the words of the trade", terms.includes("Venlo") && terms.includes("fizetés"));
+    const { calls } = await officer.state();
+    check("the console shows the right words", !JSON.stringify(calls).includes("Velonban"));
+    const [first] = measure(app.line.recorder!.marks(phone.callSid)).ears;
+    check("both versions can be compared", /függezést/.test(first!.twilio) && /fizetést/.test(first!.ears!));
+    phone.hangUp();
+    await phone.ends();
+    await sleep(20);
+    check("nobody listens after the call", !phone.isOverheard && scribe.connected === 0);
   },
 
   async "Polish: the first model hangs, the backup answers"({ dial, check }) {
@@ -410,7 +443,8 @@ async function play(
     MS_PER_CHARACTER: "1",
     ...env,
   });
-  const app = await startApp(config, { llm, control: FakePhone.control });
+  const scribe = await FakeScribe.start();
+  const app = await startApp(config, { llm, control: FakePhone.control, earsUrl: scribe.url });
   const output: string[] = [];
   const phones: FakePhone[] = [];
   let ok = true;
@@ -422,6 +456,7 @@ async function play(
     await run({
       app,
       check,
+      scribe,
       officer: new FakeOfficer(app.dutyUrl, "Robin"),
       sentMessages: () => readdirSync(join(dataDir, "outbox")).length,
       dial: async (options = {}) => {
@@ -439,6 +474,7 @@ async function play(
     check(String(error), false);
   } finally {
     await app.close();
+    scribe.close();
     rmSync(dataDir, { recursive: true });
   }
   console.log(`\n${name}\n${output.join("\n")}`);

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
-import { loadLocales, phrase, readLocaleFiles, VOICE_KEY, validateLocale } from "../src/locales.ts";
+import { loadLocales, phrase, readLocaleFiles, validateLocale } from "../src/locales.ts";
 import { RECOGNISER_KEY } from "../src/recognition.ts";
 import { containsPhrase, forSpeech, maskPhone, readAnswer, withoutName } from "../src/text.ts";
 
@@ -196,11 +196,13 @@ test("every language has every sentence, voice and word list", () => {
   assert.deepEqual(all.map((l) => l.id).sort(), ["en", "hu", "nl", "pl", "ro"]);
   assert.equal(new Set(all.map((l) => l.digit)).size, all.length, "digits are unique");
   for (const l of all) {
-    // 0 is a person, 9 the other voice and 8 the next recogniser on a trial. Every sentence must be complete once the numbers are
-    // filled in, and the caller has to hear which key changes the voice.
-    assert.ok(!["0", VOICE_KEY, RECOGNISER_KEY].includes(l.digit), l.id);
+    // 0 is a person and 8 the next recogniser on a trial. Every sentence must be complete once
+    // the numbers are filled in.
+    assert.ok(!["0", RECOGNISER_KEY].includes(l.digit), l.id);
     assert.notEqual(l.voices.female, l.voices.male, l.id);
-    assert.match(l.phrases.ready, /9|kilences/, l.id);
+    // The recognition takes this many words, and a deployment adds its own towns to them.
+    assert.ok(l.terms.length <= 40 && l.terms.join("").length <= 500, `${l.id}: terms`);
+    assert.ok(l.terms.every((term) => !term.includes(",")), l.id);
     for (const key of Object.keys(l.phrases) as (keyof typeof l.phrases)[]) {
       assert.doesNotMatch(phrase(l, key, "112"), /[{}]/, `${l.id}.${key}`);
     }
