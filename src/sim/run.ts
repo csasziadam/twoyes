@@ -1,0 +1,187 @@
+/**
+ * Plays whole calls against the real server on this computer and checks what happened.
+ * No Twilio account, no language model and no network needed.
+ */
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type App, startApp } from "../app.ts";
+import { loadConfig } from "../config.ts";
+import { ScriptedClient } from "../llm/scripted.ts";
+import { FakeOfficer } from "./officer.ts";
+import { FakePhone, type PhoneOptions } from "./phone.ts";
+
+interface Scene {
+  app: App;
+  officer: FakeOfficer;
+  dial(options?: PhoneOptions): Promise<FakePhone>;
+  check(what: string, ok: boolean): void;
+  sentMessages(): number;
+}
+
+const LABEL = { caller: "Caller  ", agent: "SafeLine", twilio: "Twilio  " };
+
+const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
+  async "English: unpaid wages, approved by a person"({ officer, dial, check, sentMessages }) {
+    const phone = await dial();
+    await phone.hears(/automated assistant/);
+    await phone.hears(/po polsku/i);
+    phone.say("They haven't paid me for three weeks.");
+    await phone.hearsPartOf(/Where is this/);
+    phone.interrupt("Okay. Where is this,");
+    phone.say("It's a warehouse in Venlo, the company is called Northfield Packing.");
+    await phone.hears(/Let me read that back.*three weeks.*Venlo.*right\?/);
+    phone.say("Yes, that's right.");
+    await phone.hears(/saved.*labour inspectorate/);
+    phone.say("Send it to the labour inspectorate, please.");
+    const consequence = await phone.hears(/nobody can take it back/);
+    check("the consequence cannot be talked over", !consequence.interruptible);
+    await phone.hears(/name will not be in it/);
+    await phone.hears(/Shall I ask them\?/);
+    phone.say("Who will see it?");
+    await phone.hears(/person on duty and whoever receives it/);
+    await phone.hears(/Say yes or no/);
+    phone.say("Yes.");
+    await phone.hears(/stay on the line/);
+
+    const waiting = await officer.sees(phone.callSid, "awaiting_duty");
+    check("nothing is sent before the person decides", sentMessages() === 0);
+    check("the person sees the exact text", waiting.text.includes("haven't paid me"));
+    check("approving works", (await officer.decide(waiting.id, true)) === 200);
+    await phone.hears(/said yes.*gone to the labour inspectorate/);
+    await phone.hears(/anything else/);
+    check("exactly one message is sent", sentMessages() === 1);
+    check("a second click does nothing", (await officer.decide(waiting.id, true)) === 409);
+    phone.say("No, thank you.");
+    await phone.hears(/goodbye/);
+    check("the call ends with a hang-up", (await phone.ends()).includes("<Hangup/>"));
+  },
+
+  async "Polish: bad housing, rejected by a person"({ officer, dial, check, sentMessages }) {
+    const phone = await dial();
+    await phone.hears(/po polsku/i);
+    phone.press("2");
+    const ready = await phone.hears(/rozmawiamy po polsku/);
+    check("the voice switches to Polish", ready.lang === "pl-PL");
+    check("Twilio listens for Polish", phone.listensFor === "pl-PL");
+    phone.say("W pokoju mieszka nas ośmiu i nie ma ogrzewania.");
+    await phone.hears(/Gdzie to jest/);
+    phone.say("To jest w Tilburgu, dom należy do agencji.");
+    await phone.hears(/ogrzewania.*Tilburgu.*zgadza/);
+    phone.say("Tak, zgadza się.");
+    await phone.hears(/zapisane.*inspekcji pracy/);
+    phone.say("Proszę wysłać do pracodawcy.");
+    await phone.hears(/nikt nie będzie mógł go cofnąć.*domyślić/);
+    await phone.hears(/Tak czy nie\?/);
+    phone.say("Tak.");
+    await phone.hears(/zostać na linii/);
+    const waiting = await officer.sees(phone.callSid, "awaiting_duty");
+    check("rejecting works", (await officer.decide(waiting.id, false)) === 200);
+    await phone.hears(/nic nie zostało wysłane/);
+    check("nothing is sent", sentMessages() === 0);
+    phone.hangUp();
+    await phone.ends();
+  },
+
+  async "English: fire, call to a UK number"({ app, officer, dial, check }) {
+    const phone = await dial({ from: "+447700900123", to: "+442079460000" });
+    await phone.hears(/automated assistant/);
+    phone.say("There's a fire in our house!");
+    const line = await phone.hears(/danger/);
+    check("the caller is told to call 999", line.text.includes("9 9 9"));
+    check("the sentence cannot be talked over", !line.interruptible);
+    phone.say("I can't call, I'm at 14 Canal Road, on the third floor.");
+    await phone.hears(/staying on the line/);
+    const { calls } = await officer.state();
+    check("the person on duty sees the emergency", calls[0]?.emergency === true);
+    check("the address is in the report", !!calls[0]?.report?.location.includes("Canal Road"));
+    const entry = app.line.log.recent.find((e) => e.type === "call.emergency");
+    check("it was recognised without the model", entry?.recognisedBy === "words");
+    phone.hangUp();
+    await phone.ends();
+  },
+
+  async "Polish: injured colleague, call to a Dutch number"({ dial, check }) {
+    const phone = await dial();
+    phone.press("2");
+    await phone.hears(/Co się stało/);
+    phone.say("Kolega spadł z rusztowania i krwawi z głowy.");
+    const line = await phone.hears(/niebezpieczeństwo/);
+    check("the caller is told to call 112", line.text.includes("112"));
+    phone.say("Nie mogę zadzwonić, jesteśmy na budowie przy Havenstraat w Rotterdamie.");
+    await phone.hears(/Zostaję na linii/);
+    phone.hangUp();
+    await phone.ends();
+  },
+
+  async "English: a person presses STOP in the middle of a sentence"({ officer, dial, check }) {
+    const phone = await dial();
+    phone.say("The van to work has no seat belts.");
+    await phone.hears(/Where is this/);
+    phone.say("Near Breda, and the driver is from the agency.");
+    await phone.hears(/Is that right/);
+    phone.say("Yes.");
+    await phone.hearsPartOf(/I can send/);
+    const before = Date.now();
+    check("STOP is accepted", (await officer.stop(phone.callSid)) === 200);
+    const stoppedAt = Date.now();
+    const twiml = await phone.ends();
+    const late = phone.tokens.filter((t) => t.at > stoppedAt);
+    check(`not one word after STOP (took ${stoppedAt - before} ms)`, late.length === 0);
+    check("the last sentence says that a person stopped it", twiml.includes("has stopped this call"));
+    check("the line is closed", twiml.includes("<Hangup/>"));
+    const { calls, log } = await officer.state();
+    check("the call counts as stopped", calls[0]?.state === "stopped");
+    check("the log names who did it", log.some((e) => e.type === "call.stopped" && e.by === "Robin"));
+  },
+};
+
+async function play(name: string, run: (scene: Scene) => Promise<void>): Promise<boolean> {
+  const dataDir = mkdtempSync(join(tmpdir(), "safeline-"));
+  const config = loadConfig({
+    DATA_DIR: dataDir,
+    ENABLED_LANGUAGES: "en,pl",
+    PORT: "0",
+    DUTY_PORT: "0",
+    MS_PER_CHARACTER: "1",
+  });
+  const app = await startApp(config, { llm: new ScriptedClient(10) });
+  const output: string[] = [];
+  const phones: FakePhone[] = [];
+  let ok = true;
+  const check = (what: string, passed: boolean) => {
+    output.push(`  ${passed ? "✓" : "✗ FAILED:"} ${what}`);
+    ok &&= passed;
+  };
+  try {
+    await run({
+      app,
+      check,
+      officer: new FakeOfficer(app.dutyUrl, "Robin"),
+      sentMessages: () => readdirSync(join(dataDir, "outbox")).length,
+      dial: async (options = {}) => {
+        const onLine: PhoneOptions["onLine"] = ({ who, text }) =>
+          output.push(`  ${LABEL[who]}  ${text}`);
+        const phone = await FakePhone.dial(app.localUrl, { ...options, onLine });
+        phones.push(phone);
+        return phone;
+      },
+    });
+    await sleep(20);
+    const errors = phones.flatMap((p) => p.protocolErrors);
+    check("Twilio would accept every message we sent", errors.length === 0);
+  } catch (error) {
+    check(String(error), false);
+  } finally {
+    await app.close();
+    rmSync(dataDir, { recursive: true });
+  }
+  console.log(`\n${name}\n${output.join("\n")}`);
+  return ok;
+}
+
+const results = await Promise.all(Object.entries(scenarios).map(([name, run]) => play(name, run)));
+const failed = results.filter((ok) => !ok).length;
+console.log(`\n${results.length - failed} of ${results.length} calls went as they should.`);
+process.exitCode = failed > 0 ? 1 : 0;

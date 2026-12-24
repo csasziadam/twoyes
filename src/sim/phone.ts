@@ -1,0 +1,225 @@
+/**
+ * A caller and Twilio in one, for local tests. It speaks the same HTTP and WebSocket protocol
+ * as Twilio, with text instead of sound, so the server cannot tell the difference.
+ */
+import { randomBytes } from "node:crypto";
+import { setTimeout as sleep } from "node:timers/promises";
+import { WebSocket } from "ws";
+
+export interface PhoneLine {
+  who: "caller" | "agent" | "twilio";
+  text: string;
+  lang: string;
+  interruptible: boolean;
+}
+
+export interface PhoneOptions {
+  from?: string;
+  to?: string;
+  /** Extra HTTP headers, for example a signature. */
+  sign?: (url: string, params: Record<string, string>) => Record<string, string>;
+  /** Where the server really is, if its public address is not this computer. */
+  localUrl?: string;
+  onLine?: (line: PhoneLine) => void;
+}
+
+/** Every field Twilio accepts from us. Anything else would be error 64107 on a real call. */
+const ALLOWED: Record<string, string[]> = {
+  text: ["type", "token", "last", "lang", "interruptible", "preemptible"],
+  language: ["type", "ttsLanguage", "transcriptionLanguage"],
+  end: ["type", "handoffData"],
+};
+
+const WAIT_MS = 5_000;
+
+export class CallOver extends Error {}
+
+export class FakePhone {
+  readonly callSid = `CA${randomBytes(16).toString("hex")}`;
+  readonly lines: PhoneLine[] = [];
+  /** Every piece of speech as it arrived, with the time it arrived. */
+  readonly tokens: { token: string; at: number }[] = [];
+  readonly protocolErrors: string[] = [];
+  /** The language Twilio would be listening for. */
+  listensFor = "";
+  /** The TwiML Twilio got after the session. Undefined while the call is running. */
+  finalTwiml: string | undefined;
+
+  readonly #publicUrl: string;
+  readonly #options: PhoneOptions;
+  #socket!: WebSocket;
+  #actionUrl = "";
+  #sentence = "";
+  #read = 0;
+  #handoffData: string | undefined;
+
+  private constructor(publicUrl: string, options: PhoneOptions) {
+    this.#publicUrl = publicUrl;
+    this.#options = options;
+  }
+
+  static async dial(publicUrl: string, options: PhoneOptions = {}): Promise<FakePhone> {
+    const phone = new FakePhone(publicUrl, options);
+    await phone.#connect(await phone.#post(`${publicUrl}/voice`, {}));
+    return phone;
+  }
+
+  say(text: string, lang = this.listensFor): void {
+    this.#add({ who: "caller", text, lang, interruptible: true });
+    this.#send({ type: "prompt", voicePrompt: text, lang, last: true });
+  }
+
+  press(digit: string): void {
+    this.#add({ who: "caller", text: `[key ${digit}]`, lang: "", interruptible: true });
+    this.#send({ type: "dtmf", digit });
+  }
+
+  /** The caller talks over the agent. Twilio stops the voice and tells us what was heard. */
+  interrupt(heard: string): void {
+    this.#cutOff(heard);
+    this.#send({
+      type: "interrupt",
+      utteranceUntilInterrupt: heard,
+      durationUntilInterruptMs: heard.length * 65,
+    });
+  }
+
+  hangUp(): void {
+    this.#socket.close(1000);
+  }
+
+  /** Waits for a sentence that matches. Sentences before the last match are not looked at again. */
+  async hears(pattern: RegExp, waitMs = WAIT_MS): Promise<PhoneLine> {
+    return this.#until(`the agent said ${pattern}`, waitMs, () => {
+      for (let i = this.#read; i < this.lines.length; i++) {
+        const line = this.lines[i]!;
+        if (line.who !== "agent" || !pattern.test(line.text)) continue;
+        this.#read = i + 1;
+        return line;
+      }
+      return undefined;
+    });
+  }
+
+  /** Waits until this much of a sentence that is still being spoken has arrived. */
+  async hearsPartOf(pattern: RegExp): Promise<string> {
+    return this.#until(`the agent began ${pattern}`, WAIT_MS, () =>
+      pattern.test(this.#sentence) ? this.#sentence : undefined,
+    );
+  }
+
+  async ends(): Promise<string> {
+    return this.#until("the end of the call", WAIT_MS, () => this.finalTwiml);
+  }
+
+  async #until<T>(what: string, waitMs: number, check: () => T | undefined): Promise<T> {
+    const deadline = Date.now() + waitMs;
+    while (Date.now() < deadline) {
+      const found = check();
+      if (found !== undefined) return found;
+      if (this.finalTwiml !== undefined) throw new CallOver(`The call ended before ${what}`);
+      await sleep(5);
+    }
+    const said = this.lines.map((l) => `${l.who}: ${l.text}`).join("\n  ");
+    throw new Error(`Waited ${waitMs} ms: ${what} did not happen. So far:\n  ${said}`);
+  }
+
+  async #post(url: string, extra: Record<string, string>): Promise<string> {
+    const params = {
+      CallSid: this.callSid,
+      From: this.#options.from ?? "+310000678",
+      To: this.#options.to ?? "+310000567",
+      ...extra,
+    };
+    const response = await fetch(this.#toLocal(url), {
+      method: "POST",
+      headers: this.#options.sign?.(url, params) ?? {},
+      body: new URLSearchParams(params),
+    });
+    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+    return response.text();
+  }
+
+  #toLocal(url: string): string {
+    const { localUrl } = this.#options;
+    return localUrl ? url.replace(this.#publicUrl, localUrl) : url;
+  }
+
+  async #connect(twiml: string): Promise<void> {
+    const attribute = (name: string) =>
+      twiml.match(new RegExp(` ${name}="([^"]*)"`))?.[1]?.replaceAll("&amp;", "&") ?? "";
+    this.#actionUrl = attribute("action");
+    this.listensFor = attribute("transcriptionLanguage");
+    const url = attribute("url");
+    const { localUrl } = this.#options;
+    const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
+    this.#socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
+    this.#socket.on("message", (data) => this.#receive(data.toString()));
+    this.#socket.on("close", () => void this.#afterSession());
+    await new Promise<void>((resolve, reject) => {
+      this.#socket.once("open", resolve);
+      this.#socket.once("error", reject);
+    });
+    this.#send({
+      type: "setup",
+      sessionId: `VX${randomBytes(16).toString("hex")}`,
+      callSid: this.callSid,
+      from: this.#options.from ?? "+310000678",
+      to: this.#options.to ?? "+310000567",
+      direction: "inbound",
+      callStatus: "RINGING",
+      customParameters: {},
+    });
+  }
+
+  #receive(raw: string): void {
+    const message = JSON.parse(raw);
+    const allowed = ALLOWED[message.type];
+    const unknown = Object.keys(message).filter((key) => !allowed?.includes(key));
+    if (!allowed || unknown.length > 0) this.protocolErrors.push(raw);
+
+    if (message.type === "text") {
+      if (message.token) this.tokens.push({ token: message.token, at: Date.now() });
+      this.#sentence += message.token;
+      if (!message.last) return;
+      const text = this.#sentence.trim();
+      this.#sentence = "";
+      const { lang = "", interruptible = true } = message;
+      if (text) this.#add({ who: "agent", text, lang, interruptible });
+    } else if (message.type === "language") {
+      this.listensFor = message.transcriptionLanguage;
+    } else if (message.type === "end") {
+      this.#handoffData = message.handoffData;
+      this.#cutOff(this.#sentence);
+      this.#socket.close(1000);
+    }
+  }
+
+  async #afterSession(): Promise<void> {
+    try {
+      this.finalTwiml = await this.#post(this.#actionUrl, {
+        SessionStatus: this.#handoffData === undefined ? "completed" : "ended",
+        ...(this.#handoffData === undefined ? {} : { HandoffData: this.#handoffData }),
+      });
+    } catch (error) {
+      this.finalTwiml = String(error);
+    }
+    const said = this.finalTwiml.match(/<Say[^>]*>([^<]*)</)?.[1];
+    if (said) this.#add({ who: "twilio", text: said, lang: "", interruptible: false });
+  }
+
+  #cutOff(heard: string): void {
+    this.#sentence = "";
+    if (!heard) return;
+    this.#add({ who: "agent", text: `${heard.trim()} —`, lang: "", interruptible: true });
+  }
+
+  #add(line: PhoneLine): void {
+    this.lines.push(line);
+    this.#options.onLine?.(line);
+  }
+
+  #send(message: Record<string, unknown>): void {
+    this.#socket.send(JSON.stringify(message));
+  }
+}
