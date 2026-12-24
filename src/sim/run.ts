@@ -79,7 +79,7 @@ const setups: Record<string, Setup> = {
 const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
   async "English: unpaid wages, approved by a person"({ officer, dial, check, sentMessages }) {
     const phone = await dial();
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     await phone.hears(/po polsku/i);
     phone.say("They haven't paid me for three weeks.");
     await phone.hearsPartOf(/Where is this/);
@@ -140,7 +140,7 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
 
   async "English: fire, call to a UK number"({ app, officer, dial, check }) {
     const phone = await dial({ from: "+447700900123", to: "+442079460000" });
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     phone.say("There's a fire in our house!");
     const line = await phone.hears(/danger/);
     check("the caller is told to call 999", line.text.includes("9 9 9"));
@@ -271,27 +271,27 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
   async "The voice is chosen in the browser, never on the phone"({ officer, dial, check }) {
     const english = locale("en").voices;
     const { voices: polish, sayVoices } = locale("pl");
-    check("the voice for Polish calls is accepted", (await officer.voiceFor("pl", "male")) === 200);
+    check("the voice for Polish calls is accepted", (await officer.voiceFor("pl", "female")) === 200);
     const phone = await dial();
-    const greeting = await phone.hears(/automated assistant/);
+    const greeting = await phone.hears(/AI assistant/);
     check("English still starts with its own voice", greeting.voice === english.male);
     phone.press("9");
     phone.press("2");
-    check("Polish starts with the chosen one", (await phone.hears(/rozmawiamy po polsku/)).voice === polish.male);
+    check("Polish starts with the chosen one", (await phone.hears(/rozmawiamy po polsku/)).voice === polish.female);
     await phone.hears(/Co się stało/);
     check("key 9 does nothing", !phone.lines.some((l) => l.voice === english.female));
     check("nothing on the phone is about voices", !phone.lines.some((l) => /voice|głos|stem\b|hang/i.test(l.text)));
-    check("a click during the call works", (await officer.voice(phone.callSid, "female")) === 200);
+    check("a click during the call works", (await officer.voice(phone.callSid, "male")) === 200);
     phone.say("W pokoju mieszka nas ośmiu i nie ma ogrzewania.");
-    check("from the next sentence on", (await phone.hears(/Gdzie to jest/)).voice === polish.female);
+    check("from the next sentence on", (await phone.hears(/Gdzie to jest/)).voice === polish.male);
     await officer.stop(phone.callSid);
     await phone.ends();
-    check("the sentence after STOP has it too", phone.lines.at(-1)?.voice === sayVoices.female);
+    check("the sentence after STOP has it too", phone.lines.at(-1)?.voice === sayVoices.male);
   },
 
   async "Hungarian: Twilio mishears, the second ears do not"({ app, scribe, officer, dial, check }) {
     const phone = await dial();
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     check("the sound goes to the second ears", phone.isOverheard && scribe.sessions.length === 1);
     phone.press("4");
     await phone.hears(/Mi történt/);
@@ -333,7 +333,7 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
 
   async "All lines are busy"({ officer, dial, check }) {
     const first = await dial();
-    await first.hears(/automated assistant/);
+    await first.hears(/AI assistant/);
     const second = await dial();
     const twiml = await second.ends();
     check("the second caller is not connected", !twiml.includes("ConversationRelay"));
@@ -342,7 +342,7 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     first.hangUp();
     await first.ends();
     const third = await dial();
-    await third.hears(/automated assistant/);
+    await third.hears(/AI assistant/);
     check("the place is free again", true);
     const { log } = await officer.state();
     check("the log says why", log.some((e) => e.type === "call.refused" && e.limit === "callsAtOnce"));

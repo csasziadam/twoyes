@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type Env, loadConfig } from "../src/config.ts";
 import { Line } from "../src/line.ts";
 import type { LlmClient, LlmEvent, LlmRequest } from "../src/llm/types.ts";
+import { readLocaleFiles } from "../src/locales.ts";
 import type { ToTwilio } from "../src/relay.ts";
 
 type Answer = (LlmEvent | string | Error | number)[];
@@ -40,6 +41,7 @@ const SAVE = tool("save_report", {
   category: "pay",
   summary: "Not paid for three weeks.",
   location: "Venlo",
+  country: "Netherlands",
   employer: "unknown",
   caller_confirmed: true,
 });
@@ -80,6 +82,7 @@ function call(answers: Answer[] = [], env: Env = {}, from = "+310000678", outbou
     speech,
     outbox: () => readdirSync(join(dataDir, "outbox")).length,
     approval: () => line.brake.list.at(-1),
+    reportCountry: () => session.view.report?.country,
     async says(text: string, lang = "en-GB") {
       session.handle({ type: "prompt", voicePrompt: text, lang, last: true });
       await sleep(5);
@@ -241,7 +244,7 @@ test("danger is answered at once, without the model, and cancels an open questio
 
 test("the model can raise the alarm too, and never hangs up afterwards", async () => {
   const c = call([[tool("end_call"), SAVE, SEND, tool("emergency")], [tool("end_call")], ["I'm here."]]);
-  await c.says("My friend took a lot of pills.");
+  await c.says("Something terrible is going on in the next room.");
   assert.match(c.speech(), /call 1 1 2 now/);
   assert.equal(c.approval()?.state, "cancelled");
   await sleep(550);
@@ -299,15 +302,30 @@ test("if STOP cannot interrupt the voice, the call is cut at once", async () => 
   c.line.close();
 });
 
-test("a report names the place and the employer, or says that they are not known", async () => {
+test("a report names the place, the country and the employer, or says that they are not known", async () => {
   const facts = { category: "pay", summary: "Not paid.", caller_confirmed: true };
   const vague = tool("save_report", facts);
-  const full = tool("save_report", { ...facts, location: "Venlo, Netherlands", employer: "Unknown" });
+  const full = tool("save_report", { ...facts, location: "Venlo", country: "Netherlands", employer: "Unknown" });
   const c = call([[vague], [full], [SEND]]);
   await c.says("That is right.");
-  assert.equal(c.session.view.report?.location, "Venlo, Netherlands");
+  assert.equal(c.session.view.report?.location, "Venlo");
+  assert.equal(c.session.view.report?.country, "Netherlands");
   await c.says("Please send it.");
-  assert.match(c.approval()?.text ?? "", /Where: Venlo, Netherlands\nEmployer: not given/);
+  assert.match(c.approval()?.text ?? "", /Where: Venlo\nCountry: Netherlands\nEmployer: not given/);
+  c.line.close();
+});
+
+test("a report without a country is not saved until the caller was asked for it", async () => {
+  const facts = { category: "pay", summary: "Not paid.", location: "Venlo", employer: "unknown" };
+  const silent = tool("save_report", { ...facts, caller_confirmed: true });
+  const asked = tool("save_report", { ...facts, country: "unknown", caller_confirmed: true });
+  const c = call([[silent], ["Which country is that in?"], [asked], ["Saved."], [SEND]]);
+  await c.says("That is right.");
+  assert.equal(c.reportCountry(), undefined);
+  await c.says("I don't know.");
+  assert.equal(c.reportCountry(), "");
+  await c.says("Please send it.");
+  assert.match(c.approval()?.text ?? "", /Where: Venlo\nCountry: not given/);
   c.line.close();
 });
 
@@ -347,6 +365,22 @@ test("a person is called if there is a duty phone, and told on the console if no
   assert.match(without.speech(), /told the person on duty/);
   assert.equal(without.session.view.wantsPerson, true);
   without.line.close();
+});
+
+test("the caller hears that this is an AI, in the first words and again in their own language", async () => {
+  for (const locale of readLocaleFiles("locales")) {
+    assert.match(locale.phrases.greeting, /\bAI\b/, `${locale.id}: greeting`);
+    assert.match(locale.phrases.ready, /\bAI\b/, `${locale.id}: ready`);
+  }
+  const c = call();
+  assert.match(c.session.view.transcript[0]!.text, /You are speaking with an AI assistant/);
+  for (const [digit, sentence] of [["2", "To rozmowa z asystentem ej-aj."], ["4", "Ön egy AI-asszisztenssel beszél."], ["5", "U spreekt met de digitale AI-assistent van Two Yes."]] as const) {
+    c.press(digit);
+    const spoken = c.sent.findLast((m) => m.type === "text" && m.token.includes(sentence));
+    assert.ok(spoken, `key ${digit}`);
+    assert.equal(spoken.type === "text" && spoken.interruptible, false);
+  }
+  c.line.close();
 });
 
 test("a caller can change the language with a key, a word, or by speaking it", async () => {
@@ -403,6 +437,7 @@ test("the log never holds what the caller said, their name or their number", asy
     category: "pay",
     summary: "Not paid for three weeks.",
     location: "Venlo",
+    country: "Netherlands",
     employer: "unknown",
     caller_name: "Jo Example",
     caller_confirmed: true,
@@ -420,6 +455,7 @@ test("a name the caller did not release stays out of the report, even if the mod
     category: "pay",
     summary: "Caller (Jo Example) says Jo's pay is three weeks late. The agency will not answer.",
     location: "Jo Example's room",
+    country: "Netherlands",
     employer: "unknown",
     caller_name: "Jo Example",
     caller_confirmed: true,
@@ -539,7 +575,7 @@ test("a new language is confirmed even if the caller is still making noise", () 
   assert.deepEqual(
     [confirmed, question].map((m) => m?.type === "text" && [m.token, m.interruptible]),
     [
-      ["Goed, we spreken Nederlands.", false],
+      ["Goed, we spreken Nederlands. U spreekt met de digitale AI-assistent van Two Yes.", false],
       ["Wat is er gebeurd?", undefined],
     ],
   );
@@ -738,8 +774,9 @@ test("the line does not hang up on somebody who went on talking while it was sav
 });
 
 test("the model is told that it cannot call for help and must not promise secrecy", async () => {
+  // The word list does not know this sentence, so the danger is noticed by the model.
   const c = call([[tool("emergency")], ["Where are you?"]]);
-  await c.says("My colleague fell and does not move.");
+  await c.says("Something terrible is going on in the next room.");
   await c.says("I cannot call.");
   const [before, after] = c.llm.requests.map((request) => request.system);
   assert.match(before!, /cannot call the emergency services or connect anyone to them/);

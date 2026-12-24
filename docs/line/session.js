@@ -634,6 +634,12 @@ export class CallSession {
         if (!known && !this.view.emergency && !(field("location") && field("employer"))) {
           return refuse('location and employer are required. Write "unknown" if the caller does not know.');
         }
+        if (!known && !this.view.emergency && !field("country")) {
+          return refuse(
+            "Not saved. Ask the caller which country this is in, then save the report. " +
+              'Write "unknown" if the caller does not know.',
+          );
+        }
         const report         = {
           id: known?.id ?? newId("TY"),
           callSid: this.callSid,
@@ -642,6 +648,7 @@ export class CallSession {
           category,
           summary: field("summary"),
           location: fact("location") || (known?.location ?? ""),
+          country: fact("country") || (known?.country ?? ""),
           employer: fact("employer") || (known?.employer ?? ""),
           callerName: field("caller_name") || (known?.callerName ?? ""),
         };
@@ -790,7 +797,7 @@ export class CallSession {
     if (this.view.state !== "live") return;
     this.#emit({
       type: "text",
-      token: text,
+      token: text.replace(/\bAI\b/g, (options.locale ?? this.#locale).spokenAI),
       last: true,
       lang: (options.locale ?? this.#locale).code,
       ...(options.interruptible === false ? { interruptible: false } : {}),

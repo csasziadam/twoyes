@@ -3,10 +3,29 @@
  * The lists live in the locale files. The model has a tool for the cases they miss.
  */
 
-import { containsAny } from "./text.js";
+import { clausesOf, containsAny, normalise, without } from "./text.js";
+
+/** Speech often comes without commas, and a longer clause may hold more than the old story. */
+const OLD_STORY_WORDS = 14;
 
 export function soundsLikeDanger(text        , spoken        , english        )          {
-  return containsAny(text, spoken.emergency) || containsAny(text, english.emergency);
+  return [spoken, english].some(({ emergency, cries = [], notDanger = [], longAgo = [], rightNow = [] }) => {
+    const present = clausesOf(text).filter(
+      (clause) =>
+        clause.trim().split(/\s+/).length > OLD_STORY_WORDS ||
+        !containsAny(clause, longAgo) ||
+        containsAny(clause, rightNow),
+    );
+    const clauses = present.map((clause) => without(clause, notDanger));
+    return clauses.some((clause) => isCry(clause, cries)) || containsAny(clauses.join(" "), emergency);
+  });
+}
+
+/** "Fire!" is danger, "they want to fire me" is not. So these words count only on their own. */
+function isCry(clause        , cries                   )          {
+  const known = cries.map(normalise);
+  const words = normalise(clause).split(" ");
+  return words[0] !== "" && words.every((word) => known.includes(word));
 }
 
 /**

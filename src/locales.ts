@@ -84,6 +84,8 @@ export interface Locale {
   terms: string[];
   /** How to write each emergency number so that the voice reads it naturally. */
   spokenNumbers: Record<EmergencyNumber, string>;
+  /** How to write "AI" so that the voice says it the English way. */
+  spokenAI: string;
   /** How the language model should address the caller in this language. */
   style: string;
   /** Words that go against the style. If the model says one, it is reminded before its next answer. */
@@ -95,6 +97,13 @@ export interface Locale {
   no: string[];
   hedge: string[];
   emergency: string[];
+  /** Sayings and other harmless phrases that have the same words in them. */
+  notDanger?: string[];
+  /** Danger if the caller says nothing else: "Fire!" */
+  cries?: string[];
+  /** "Last year I fell off a ladder" is no danger, unless one of the `rightNow` words is there too. */
+  longAgo?: string[];
+  rightNow?: string[];
   human: string[];
 }
 
@@ -143,6 +152,7 @@ const TEXT_FIELDS = [
   "digit",
   "transcriptionProvider",
   "speechModel",
+  "spokenAI",
   "style",
 ] as const;
 

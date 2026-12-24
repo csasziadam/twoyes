@@ -127,7 +127,7 @@ async function callWithEars(t: TestContext, env = {}) {
 
 test("if the second ears are silent, Twilio's words count and the call goes on", async (t) => {
   const { scribe, phone, heard } = await callWithEars(t);
-  await phone.hears(/automated assistant/);
+  await phone.hears(/AI assistant/);
   scribe.isSilent = true;
   phone.say("They haven't paid me for three weeks.", "en-GB", "They haven't played me for three weeks.");
   await phone.hears(/Where is this/);
@@ -136,7 +136,7 @@ test("if the second ears are silent, Twilio's words count and the call goes on",
 
 test("danger does not wait for the second ears", async (t) => {
   const { scribe, phone } = await callWithEars(t, { EARS_WAIT_MS: "60000" });
-  await phone.hears(/automated assistant/);
+  await phone.hears(/AI assistant/);
   scribe.isSilent = true;
   phone.say("There is a fire in our house.");
   await phone.hears(/call 1 1 2 now/);
@@ -144,14 +144,14 @@ test("danger does not wait for the second ears", async (t) => {
 
 test("danger that only the second ears understood counts too", async (t) => {
   const { phone } = await callWithEars(t);
-  await phone.hears(/automated assistant/);
+  await phone.hears(/AI assistant/);
   phone.say("There is a fire in our house.", "en-GB", "There is a tyre in our house.");
   await phone.hears(/call 1 1 2 now/);
 });
 
 test("a key pressed right after a sentence waits its turn, and STOP does not", async (t) => {
   const { scribe, app, phone, heard } = await callWithEars(t);
-  await phone.hears(/automated assistant/);
+  await phone.hears(/AI assistant/);
   phone.say("My room is cold.");
   phone.press("2");
   await phone.hears(/Co się stało/);

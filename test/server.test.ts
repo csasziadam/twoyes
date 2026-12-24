@@ -82,7 +82,7 @@ test("a signed call runs from the first webhook to the last", async () => {
   const app = await start(LIVE);
   try {
     const phone = await FakePhone.dial(PUBLIC_URL, { sign, localUrl: app.localUrl });
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     phone.say("My shifts change every day.");
     await phone.hears(/Where is this/);
     const officer = new FakeOfficer(app.dutyUrl, "Robin");
@@ -128,7 +128,7 @@ test("a call that was stopped cannot come back", async () => {
   const app = await start();
   try {
     const phone = await FakePhone.dial(app.localUrl);
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     await new FakeOfficer(app.dutyUrl, "Robin").stop(phone.callSid);
     await phone.ends();
     const response = await fetch(`${app.localUrl}/voice/after`, {
@@ -227,7 +227,7 @@ test("a caller over the limit hears the emergency number instead of a dead line"
     assert.match(again.finalTwiml ?? "", /call 9 9 9\..*dzwonić pod 9 9 9\..*<Hangup\/>/);
     assert.doesNotMatch(again.finalTwiml ?? "", /<Connect|<Reject/);
     const other = await dial("+310000567");
-    await other.hears(/automated assistant/);
+    await other.hears(/AI assistant/);
   } finally {
     await app.close();
   }

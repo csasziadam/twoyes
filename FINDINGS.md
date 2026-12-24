@@ -16,6 +16,21 @@ project has no budget.
 | 3 | 155 s | Polish |
 | 4 | 323 s | Hungarian, Polish, Dutch |
 
+## The most important one: it did not say that it is an AI
+
+**Seen in all four calls.** The line introduced itself as "an automated assistant". It never used the word
+AI. It also said this only once, in English. A caller who then chose Polish, Hungarian or Dutch did not hear
+it in their own language at all. The model was told to say what it is only if somebody asked.
+
+**What we do now.** The greeting says "You are speaking with an AI assistant." When the caller chooses a
+language, the line says it again in that language, and this sentence cannot be talked over. The model is told
+that it is an AI and must never claim or imply that it is human. A test fails if one of the five languages
+leaves it out.
+
+**Not proven yet:** this has only run in tests and in the simulator. We have not heard on a phone how each
+voice pronounces "AI". A caller who talks over the greeting and never chooses a language can still miss it.
+With automatic language detection, which is off unless you turn it on, the second sentence is missing.
+
 ## 1. After `end`, the voice went on talking
 
 **Seen in call 2.** Our STOP button sent the `end` message while the voice was in the middle of an
@@ -92,16 +107,47 @@ A second recogniser can listen along through Twilio Media Streams, see
 **Not proven yet:** the second recogniser has only run against a stand-in on our own computer. We do not
 know whether both run side by side on a real call, or how much better the words are.
 
-## 4. Smaller things
+## 4. Everything else that went wrong
 
-- **People pause.** In call 3 the caller said one sentence in three pieces, and the line began a new
-  answer to each. It now watches `clientSpeaking` and waits for the rest. In call 4 it waited.
-- **A model will repair a name it does not know.** In call 2 "Vello" became a different Dutch town in
-  the report. The model is now told never to swap a name it heard for another one.
-- **A promise in a prompt is not a promise.** In call 1 the caller was told that their name would not be
-  in the report, and the model wrote it in anyway. The code now takes it out.
-- **Speed.** In call 4 the first word usually left our server 0.9 to 1.1 seconds after the transcript
-  arrived, and 1.9 to 2.1 seconds after a language switch or at the start.
+- **The name went into the report**, although the caller was told that it would not (call 1). The code now
+  takes it out. In call 2 it stayed out.
+- **It "repaired" names.** "Vello" became a different Dutch town, and a warehouse became an agency (call 2).
+  The model may no longer swap a name it heard. In call 4 names went in as heard, mistakes included.
+- **Our simulated phone was too kind.** It went silent at once after `end`. The real one did not, so our tests
+  had passed (call 2). It now behaves like the real one.
+- **It talked into pauses.** One sentence in three pieces got three answers, and a question got none (call 3).
+  The line now watches `clientSpeaking` and waits. In call 4 it waited.
+- **In Polish it spoke to the caller as a man**, and about itself as a woman (call 3). It got new instructions
+  with examples, and a reminder after a slip. In call 4 it did not happen again.
+- **It asked too often.** The same names took up to four rounds, and asking for the spelling did not help
+  (call 4). It now asks once for each name. Not tried with a real model yet.
+- **It kept the old question after a change of language** (call 4). It now asks "What happened?" in the new
+  language. This has only run in the simulator.
+- **An English word turned up in a Hungarian sentence** (call 4). The model may only use words of the language
+  it speaks. Not tried with a real model yet.
+- **It said that it was connecting the caller to the emergency number**, which it cannot do, and called a
+  report confidential (text conversation). It is now told what the line cannot do and who can read a report.
+  In six more conversations it did not happen again.
+- **Three seconds of silence while a report was saved** (text conversation). It now says "one moment" at once.
+- **The website did not sound like the phone line.** It used the browser's own machine voice. It now plays
+  recordings of ElevenLabs voices, and the phone line is set to the same voices. Not tried on a real call yet.
+- **It did not ask for the country.** A caller could name a town, and the line saved the report without the
+  country. It now asks once, on the phone and on the website, and does not save a report before that. Danger
+  does not wait for it. Not tried on a real call yet.
+
+Two things are **not solved**:
+
+- **Word lists do not catch every danger.** The Polish list missed "he locked us in". Longer lists were not
+  enough: of 160 new sentences about danger, in English, Polish, Hungarian and Dutch, they caught 48. The lists
+  now hold patterns, such as "locked ~ us|me ~ in", and harmless phrases, such as "fire drill". Before we had
+  looked at those sentences, the new lists caught 128 of the 160. Of 160 harmless sentences, 3 set off a false
+  alarm. We then added what was missed. An AI wrote these sentences, and no native speaker has checked them.
+  The model still has to notice the rest.
+- **It does not recognise voicemail.** One more test call was not picked up, and the line talked for 51
+  seconds, probably to voicemail. This only matters when the line calls out, which it does for tests.
+
+**Speed.** In call 4 the first word usually left our server 0.9 to 1.1 seconds after the transcript
+arrived, and 1.9 to 2.1 seconds after a language switch or at the start.
 
 ## 5. Not from these calls: ElevenLabs' own pages
 
@@ -114,6 +160,7 @@ earlier on ElevenLabs' own pages, and they may help people who build voice agent
   send answers.
 - **Their interview agent, November 24, 2026.** The developer took a voice interview with an AI agent for a job at
   ElevenLabs. The invitation said that the agent was still in testing and that feedback was welcome. What happened:
+  - It did not say clearly at the start that it is an AI.
   - An incoming video call interrupted the session. After that the replies came later and later, the two sides were
     out of step, and the agent did not recover, even when asked.
   - The interview did not touch on the main requirements in the job posting.

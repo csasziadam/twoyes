@@ -1,7 +1,9 @@
 // The phone on the website. The call itself is the line's own code, in line/ (see site/build.ts).
-// This file rings, listens, speaks and shows. It sends nothing to any server.
+// This file rings, listens, plays the recorded sentences and shows. It sends nothing to any server.
 import locales from "./line/locales-data.js";
+import { asksForCountry } from "./line/llm/scripted.js";
 import { BrowserCall } from "./line/sim/browser.js";
+import { pieces } from "./recordings.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -10,6 +12,7 @@ const SAMPLES = {
   en: {
     what: "I haven't been paid for three weeks.",
     where: "It's a warehouse in Venlo, the company is Northfield Packing.",
+    country: "In the Netherlands.",
     yes: "Yes.",
     to: "Send it to the labour inspectorate, please.",
     sms: "Text me a summary, please.",
@@ -18,6 +21,7 @@ const SAMPLES = {
   pl: {
     what: "Od trzech tygodni nie dostaję wypłaty.",
     where: "To magazyn w Venlo, firma nazywa się Northfield Packing.",
+    country: "W Holandii.",
     yes: "Tak.",
     to: "Proszę wysłać to do inspekcji pracy.",
     sms: "Proszę też wysłać mi SMS.",
@@ -26,6 +30,7 @@ const SAMPLES = {
   hu: {
     what: "Három hete nem kapok fizetést.",
     where: "Egy raktárban, Venlóban, a cég neve Northfield Packing.",
+    country: "Hollandiában.",
     yes: "Igen.",
     to: "Küldje el a munkaügyi felügyeletnek.",
     sms: "Kérek egy összefoglalót SMS-ben.",
@@ -34,6 +39,7 @@ const SAMPLES = {
   nl: {
     what: "Ik heb al drie weken geen loon gekregen.",
     where: "In een magazijn in Venlo, het bedrijf heet Northfield Packing.",
+    country: "In Nederland.",
     yes: "Ja.",
     to: "Stuur het naar de arbeidsinspectie.",
     sms: "Stuur mij een samenvatting per sms.",
@@ -81,22 +87,10 @@ const chosen = (name) => document.querySelector(`input[name="${name}"]:checked`)
 
 // --- Voice -------------------------------------------------------------------------------
 
-/**
- * The best voices first, and before all others those that work without a server.
- * A Mac also has joke voices such as "Boing", all of them en-US.
- */
-function voicesFor(lang) {
-  const score = ({ name, lang: own, localService }) =>
-    (localService ? 8 : 0) +
-    (/natural|premium|enhanced|google|siri/i.test(name) ? 4 : 0) +
-    (/daniel|kate|serena|samantha|zosia|tünde|xander/i.test(name) ? 2 : 0) +
-    (own.replace("_", "-") === lang ? 1 : 0);
-  return (globalThis.speechSynthesis?.getVoices() ?? [])
-    .filter((voice) => voice.lang.startsWith(lang.slice(0, 2)))
-    .sort((a, b) => score(b) - score(a));
-}
+/** One for the whole page: once the click on "Answer" has let it play, it may go on playing. */
+const player = new Audio();
 
-/** Speaks one sentence after the other. Without a voice for the language it only waits. */
+/** Plays one sentence after the other. What has no recording is only shown. */
 class Speaker {
   muted = false;
   #queue = [];
@@ -118,76 +112,78 @@ class Speaker {
   }
 
   say(text, lang, { interruptible = true, isCaller = false } = {}) {
-    this.#queue.push({ text, lang, interruptible, isCaller, heard: 0 });
+    const parts = pieces(text, lang.slice(0, 2), isCaller ? "caller" : "line");
+    this.#queue.push({ parts, done: 0, interruptible });
     if (!this.#now) this.#next();
   }
 
   /** Returns what was heard before the silence. */
   silence() {
-    const heard = this.#now?.text.slice(0, this.#now.heard) ?? "";
+    const heard = this.#now ? this.#heard(this.#now) : "";
     this.#queue = [];
     this.#now = undefined;
     clearTimeout(this.#timer);
-    globalThis.speechSynthesis?.cancel();
+    player.pause();
     return heard;
   }
 
   mute(muted) {
     this.muted = muted;
     if (!muted || !this.#now) return;
-    const item = this.#now;
-    globalThis.speechSynthesis?.cancel();
-    this.#wait(item, 600);
+    player.pause();
+    this.#wait(this.#now, this.#now.done, 600);
+  }
+
+  #heard({ parts, done }) {
+    const before = parts.slice(0, done).map(({ text }) => text);
+    const now = parts[done];
+    if (!now?.file || !(player.duration > 0)) return before.join(" ");
+    const cut = now.text.slice(0, Math.floor((now.text.length * player.currentTime) / player.duration));
+    return [...before, cut.slice(0, cut.lastIndexOf(" ") + 1).trim()].filter(Boolean).join(" ");
   }
 
   #next() {
-    const item = this.#queue.shift();
-    this.#now = item;
-    if (!item) {
-      this.#onQuiet();
+    this.#now = this.#queue.shift();
+    if (this.#now) this.#play(this.#now);
+    else this.#onQuiet();
+  }
+
+  #play(item) {
+    const index = item.done;
+    const part = item.parts[index];
+    if (!part) {
+      this.#next();
       return;
     }
-    const own = voicesFor(item.lang);
-    const isMissing = own.length === 0 && globalThis.speechSynthesis?.getVoices().length > 0;
-    const readingMs = Math.min(2_500, 400 + item.text.length * 18);
-    if (this.muted || !globalThis.speechSynthesis || isMissing) {
-      this.#wait(item, readingMs);
+    const readingMs = Math.min(2_500, 400 + part.text.length * 18);
+    if (this.muted || !part.file) {
+      this.#wait(item, index, readingMs);
       return;
     }
-    const speech = new SpeechSynthesisUtterance(item.text);
-    speech.lang = item.lang;
-    const voice = item.isCaller ? (own[1] ?? own[0]) : own[0];
-    if (voice) speech.voice = voice;
-    speech.pitch = item.isCaller ? 0.8 : 1;
-    speech.rate = 1.05;
-    speech.onboundary = (event) => (item.heard = event.charIndex);
-    let isHeard = false;
-    speech.onstart = () => (isHeard = true);
-    speech.onend = () => {
-      if (this.#now !== item || this.muted) return;
-      // Some browsers "end" at once because they have no sound. Then there must be time to read.
-      if (isHeard) this.#done(item);
-      else this.#wait(item, readingMs);
+    // Without sound there must be time to read.
+    const fails = () => {
+      if (this.#now === item && item.done === index) this.#wait(item, index, readingMs);
     };
-    speech.onerror = ({ error }) => {
-      const isOurs = error === "canceled" || error === "interrupted";
-      if (!isOurs && this.#now === item) this.#wait(item, readingMs);
-    };
-    item.speech = speech;
+    player.onended = () => this.#done(item, index);
+    player.onerror = fails;
+    player.src = part.file;
     // Some browsers forget to say that they are done.
-    this.#wait(item, 4_000 + item.text.length * 130);
-    globalThis.speechSynthesis.speak(speech);
+    this.#wait(item, index, 4_000 + part.text.length * 130);
+    player.play().catch((error) => {
+      if (error.name !== "AbortError") fails();
+    });
   }
 
-  #wait(item, ms) {
+  #wait(item, index, ms) {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#done(item), ms);
+    this.#timer = setTimeout(() => this.#done(item, index), ms);
   }
 
-  #done(item) {
-    if (this.#now !== item) return;
+  #done(item, index) {
+    if (this.#now !== item || item.done !== index) return;
     clearTimeout(this.#timer);
-    this.#next();
+    item.done += 1;
+    this.#play(item);
   }
 }
 
@@ -475,6 +471,7 @@ class Phone {
     for (const { kind } of this.#call.approvals) delete rest[kind];
     if (asked) return [...Object.values(rest), say.no];
     if (report) return Object.values(rest);
+    if (asksForCountry(transcript.at(-1)?.text ?? "")) return [say.country];
     const answers = transcript.filter(({ who }) => who === "caller").length;
     return [[say.what, say.where][answers] ?? say.yes];
   }
@@ -608,8 +605,6 @@ for (const input of document.querySelectorAll('input[name="role"]')) {
   input.addEventListener("change", showChoice);
 }
 showChoice();
-// Some browsers load their voices only after the first question.
-globalThis.speechSynthesis?.getVoices();
 
 $("begin").addEventListener("click", () => {
   show("ringing");
@@ -634,4 +629,4 @@ $("hangup").addEventListener("click", () => phone.hangUp());
 $("stop").addEventListener("click", () => phone.stop());
 $("approve").addEventListener("click", () => phone.decide(true));
 $("reject").addEventListener("click", () => phone.decide(false));
-addEventListener("pagehide", () => globalThis.speechSynthesis?.cancel());
+addEventListener("pagehide", () => player.pause());

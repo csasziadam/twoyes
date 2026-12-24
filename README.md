@@ -24,7 +24,8 @@ Until December 24, 2026 this project was called SafeLine, and older commits stil
 
 ## What a call is like
 
-1. The caller picks a language with a key or simply starts talking.
+1. TwoYes says that it is an AI. The caller picks a language with a key, and hears it again in that
+   language, or simply starts talking.
 2. TwoYes asks what happened and where, one question at a time, and reads the report back.
 3. If the caller wants the report sent, TwoYes first says what cannot be undone, then asks for a
    clear yes.
@@ -61,8 +62,8 @@ flowchart LR
 
 It is one Node.js program without a framework or a database. Everything is in [`src`](src). The
 website is in [`docs`](docs). It runs the same session, brake and word lists in the visitor's browser, with
-the browser's own speech and a script instead of Claude. After a change in `src` or `locales`, run
-`npm run site`; a test fails if that was forgotten.
+recorded ElevenLabs voices and a script instead of Claude. After a change in `src` or `locales`, run
+`npm run site`. A changed sentence also needs a new recording. Tests fail if either was forgotten.
 
 ## What the language model does not decide
 
@@ -238,8 +239,8 @@ once. An answer that has already begun is never started again.
 
 Each language is one file in [`locales/`](locales): fixed sentences, a female and a male voice, word
 lists, words the recognition should expect, and how to address the caller. English, Polish, Hungarian
-and Dutch are switched on. Romanian is ready to be switched on with `ENABLED_LANGUAGES`. A native
-speaker still has to check every file (`nativeReviewed`), and listen to both voices.
+and Dutch are switched on. Romanian is ready to be switched on with `ENABLED_LANGUAGES`. The sentences
+in these files have not had a native check yet (`nativeReviewed`).
 
 By default the caller picks a language, because each language then gets a speech model that knows it.
 `LANGUAGE_MODE=detect` uses Deepgram Flux to recognise the language instead. Polish, Romanian and

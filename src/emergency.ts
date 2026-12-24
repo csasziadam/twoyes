@@ -4,10 +4,29 @@
  */
 import type { EmergencyNumber, Locale } from "./locales.ts";
 import type { Parties } from "./relay.ts";
-import { containsAny } from "./text.ts";
+import { clausesOf, containsAny, normalise, without } from "./text.ts";
+
+/** Speech often comes without commas, and a longer clause may hold more than the old story. */
+const OLD_STORY_WORDS = 14;
 
 export function soundsLikeDanger(text: string, spoken: Locale, english: Locale): boolean {
-  return containsAny(text, spoken.emergency) || containsAny(text, english.emergency);
+  return [spoken, english].some(({ emergency, cries = [], notDanger = [], longAgo = [], rightNow = [] }) => {
+    const present = clausesOf(text).filter(
+      (clause) =>
+        clause.trim().split(/\s+/).length > OLD_STORY_WORDS ||
+        !containsAny(clause, longAgo) ||
+        containsAny(clause, rightNow),
+    );
+    const clauses = present.map((clause) => without(clause, notDanger));
+    return clauses.some((clause) => isCry(clause, cries)) || containsAny(clauses.join(" "), emergency);
+  });
+}
+
+/** "Fire!" is danger, "they want to fire me" is not. So these words count only on their own. */
+function isCry(clause: string, cries: readonly string[]): boolean {
+  const known = cries.map(normalise);
+  const words = normalise(clause).split(" ");
+  return words[0] !== "" && words.every((word) => known.includes(word));
 }
 
 /**

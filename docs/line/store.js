@@ -30,6 +30,7 @@ export function reportText(report        , includeName         )         {
     `Subject: ${report.category}`,
     `What happened: ${text(report.summary)}`,
     `Where: ${text(report.location) || "not given"}`,
+    `Country: ${text(report.country) || "not given"}`,
     `Employer: ${report.employer || "not given"}`,
     `Caller: ${includeName && report.callerName ? report.callerName : "wants to stay anonymous"}`,
   ].join("\n");

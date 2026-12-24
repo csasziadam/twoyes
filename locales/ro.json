@@ -39,6 +39,7 @@
     "pașaport",
     "Olanda"
   ],
+  "spokenAI": "ei-ai",
   "spokenNumbers": {
     "112": "1 1 2",
     "999": "9 9 9"
@@ -46,10 +47,10 @@
   "style": "Use the polite form \"dumneavoastră\". Avoid adjectives and participles that show the gender of the caller or of you.",
   "nativeReviewed": false,
   "phrases": {
-    "greeting": "Bună ziua, aici Two Yes, o linie telefonică automată pentru cei care lucrează în străinătate.",
+    "greeting": "Bună ziua, aici Two Yes, o linie telefonică pentru cei care lucrează în străinătate. Vorbiți cu un asistent AI.",
     "menuDefault": "Pentru română, apăsați 3 sau spuneți direct ce s-a întâmplat.",
     "menuOther": "Pentru română, apăsați {digit}.",
-    "ready": "Bine, vorbim în română.",
+    "ready": "Bine, vorbim în română. Vorbiți cu un asistent AI.",
     "whatHappened": "Ce s-a întâmplat?",
     "goOn": "Vă ascult. Vă rog să continuați.",
     "emergency": "Dacă cineva este în pericol, închideți și sunați imediat la {number}. Dacă nu puteți suna, rămâneți la telefon și spuneți-mi unde sunteți.",

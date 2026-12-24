@@ -82,7 +82,7 @@ test("when the line dials, the person is the one who was called", async () => {
     const over = callOnce(app.line, account, NUMBERS);
     while (!account.phone) await new Promise((resolve) => setTimeout(resolve, 5));
     const { phone } = account;
-    await phone.hears(/automated assistant/);
+    await phone.hears(/AI assistant/);
     const view = app.line.call(phone.callSid)?.view;
     assert.match(view?.from ?? "", /678$/, "the duty console shows the person's number, masked");
 

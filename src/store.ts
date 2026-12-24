@@ -19,6 +19,7 @@ export interface ReportDetails {
   /** In English, for the person on duty. */
   summary: string;
   location: string;
+  country: string;
   employer: string;
   /** Empty unless the caller chose to give it. */
   callerName: string;
@@ -47,6 +48,7 @@ export function reportText(report: Report, includeName: boolean): string {
     `Subject: ${report.category}`,
     `What happened: ${text(report.summary)}`,
     `Where: ${text(report.location) || "not given"}`,
+    `Country: ${text(report.country) || "not given"}`,
     `Employer: ${report.employer || "not given"}`,
     `Caller: ${includeName && report.callerName ? report.callerName : "wants to stay anonymous"}`,
   ].join("\n");

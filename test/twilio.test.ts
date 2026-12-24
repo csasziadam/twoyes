@@ -19,7 +19,7 @@ test("an incoming call is connected to our WebSocket", () => {
   assert.match(twiml, /dtmfDetection="true"/);
   assert.match(twiml, /events="speaker-events"/);
   assert.match(twiml, /transcriptionLanguage="en-GB"/);
-  assert.match(twiml, /<Language code="pl-PL"[^>]*voice="Bz1e1clEKwgN71Vx7cxj-v4"/);
+  assert.match(twiml, /<Language code="pl-PL"[^>]*voice="T0oFKhodSNDM2GD8c8iA-v4_turbo"/);
 });
 
 test("names to expect reach the speech recognition", () => {

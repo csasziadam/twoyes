@@ -12,25 +12,79 @@ export function normalise(text: string): string {
     .trim();
 }
 
+interface Part {
+  options: { word: string; prefix: boolean }[];
+  /** Up to this many other words may stand before it. */
+  between: number;
+}
+
+const MAX_BETWEEN = 3;
+const parsed = new Map<string, Part[]>();
+
+function partsOf(phrase: string): Part[] {
+  const known = parsed.get(phrase);
+  if (known) return known;
+  const parts: Part[] = [];
+  let between = 0;
+  for (const token of phrase.split(/\s+/)) {
+    if (token === "~") {
+      between = MAX_BETWEEN;
+      continue;
+    }
+    const options = token
+      .split("|")
+      .map((w) => ({ word: normalise(w.replace(/\*$/, "")), prefix: w.endsWith("*") }))
+      .filter(({ word }) => word !== "");
+    if (options.length === 0) continue;
+    parts.push({ options, between: parts.length > 0 ? between : 0 });
+    between = 0;
+  }
+  parsed.set(phrase, parts);
+  return parts;
+}
+
+/** Where the rest of the phrase ends if it goes on at `from`, or -1. */
+function endOf(words: readonly string[], parts: readonly Part[], from: number, index = 0): number {
+  const part = parts[index];
+  if (!part) return from;
+  for (let i = from; i <= from + part.between && i < words.length; i++) {
+    const fits = part.options.some(({ word, prefix }) =>
+      prefix ? words[i]!.startsWith(word) : words[i] === word,
+    );
+    const end = fits ? endOf(words, parts, i + 1, index + 1) : -1;
+    if (end >= 0) return end;
+  }
+  return -1;
+}
+
+/** "No, fire!" is not "no fire", so phrases that make a sentence harmless stay inside a clause. */
+export function clausesOf(text: string): string[] {
+  return text.split(/[.,;:!?]+/).filter((clause) => clause.trim() !== "");
+}
+
+/** Takes every occurrence of these phrases out of a clause. */
+export function without(clause: string, phrases: readonly string[]): string {
+  const words = normalise(clause).split(" ");
+  for (const phrase of phrases) {
+    const parts = partsOf(phrase);
+    for (let i = 0; parts.length > 0 && i < words.length; i++) {
+      const end = endOf(words, parts, i);
+      if (end > i) words.splice(i, end - i);
+    }
+  }
+  return words.join(" ");
+}
+
 /**
  * True when `phrase` occurs in `text` on word boundaries.
- * A word in the phrase may end in `*` to match any ending: "krwaw*" matches "krwawi".
+ * `*` at the end of a word matches any ending: "krwaw*" matches "krwawi".
+ * `|` stands between words of which one is enough: "me|us".
+ * `~` allows up to three other words in between: "locked ~ us" matches "locked all of us".
  */
 export function containsPhrase(text: string, phrase: string): boolean {
   const words = normalise(text).split(" ");
-  const wanted = phrase
-    .split(/\s+/)
-    .map((w) => ({ word: normalise(w.replace(/\*$/, "")), prefix: w.endsWith("*") }))
-    .filter((w) => w.word !== "");
-  if (wanted.length === 0) return false;
-  for (let i = 0; i + wanted.length <= words.length; i++) {
-    const hit = wanted.every(({ word, prefix }, j) => {
-      const actual = words[i + j]!;
-      return prefix ? actual.startsWith(word) : actual === word;
-    });
-    if (hit) return true;
-  }
-  return false;
+  const parts = partsOf(phrase);
+  return parts.length > 0 && words.some((_, i) => endOf(words, parts, i) >= 0);
 }
 
 export function containsAny(text: string, phrases: readonly string[]): boolean {

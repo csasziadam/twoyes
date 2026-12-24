@@ -98,6 +98,7 @@ const TEXT_FIELDS = [
   "digit",
   "transcriptionProvider",
   "speechModel",
+  "spokenAI",
   "style",
 ]         ;
 

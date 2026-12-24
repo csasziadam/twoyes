@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
 import { loadLocales, phrase, readLocaleFiles, validateLocale } from "../src/locales.ts";
 import { RECOGNISER_KEY } from "../src/recognition.ts";
-import { containsPhrase, forSpeech, maskPhone, readAnswer, withoutName } from "../src/text.ts";
+import { containsPhrase, forSpeech, maskPhone, readAnswer, without, withoutName } from "../src/text.ts";
 
 const DIR = join(import.meta.dirname, "..", "locales");
 const locales = loadLocales(DIR, ["en", "pl", "ro", "hu", "nl"]);
@@ -16,6 +16,28 @@ test("phrases match on whole words, without accents or punctuation", () => {
   assert.ok(containsPhrase("Pożar", "pożar*"));
   assert.ok(!containsPhrase("I know him", "no"));
   assert.ok(!containsPhrase("the bus is late", "us is"));
+});
+
+test("a phrase can offer a choice of words and leave room for others", () => {
+  // "|" stands between words of which one is enough, "~" leaves room for up to three others.
+  assert.ok(containsPhrase("He locked all of us in", "locked ~ us|me ~ in"));
+  assert.ok(containsPhrase("he locked me in", "locked ~ us|me ~ in"));
+  assert.ok(!containsPhrase("he locked the bike and told us in the van", "locked ~ us|me ~ in"));
+  assert.ok(!containsPhrase("us locked in", "locked ~ us|me ~ in"));
+  assert.equal(without("There is no fire here", ["no fire"]), "there is here");
+});
+
+test("words that make a sentence harmless do not hide a danger next to them", () => {
+  const danger = (text: string) => soundsLikeDanger(text, en, en);
+  assert.ok(!danger("There is no fire."));
+  assert.ok(danger("No, fire!"));
+  assert.ok(danger("Fire! Fire!"));
+  assert.ok(!danger("They want to fire me."));
+  assert.ok(!danger("Last year I fell off a ladder and I never got sick pay."));
+  assert.ok(danger("I fell off a ladder and I can't move my legs."));
+  assert.ok(danger("He hit me last month, and now he has a knife."));
+  // Speech often comes without commas.
+  assert.ok(danger("last month he hit me and I said nothing but today he came to my room and he has a knife"));
 });
 
 test("only a plain yes counts as consent", () => {
@@ -212,6 +234,95 @@ test("every language has every sentence, voice and word list", () => {
     // The answers we ask for must be understood.
     assert.equal(readAnswer(l.yes[0]!, l), "yes", l.id);
     assert.equal(readAnswer(l.no[0]!, l), "no", l.id);
+  }
+});
+
+test("everyday complaints do not set off the emergency message", () => {
+  const complaints: Record<string, string[]> = {
+    en: [
+      "There is no hot water in the house and it is cold.",
+      "We are sleeping on the floor, there are no beds.",
+      "There is no air conditioning in the warehouse.",
+      "We get into the van at five every morning.",
+      "I don't know what they want from me.",
+      "I don't know what day they pay us.",
+      "We have to sleep with six people in one room.",
+      "My roommates smoke inside the room every night.",
+      "The room smells of cigarette smoke.",
+      "We are all sick of waiting for the money.",
+      "They don't pay us at all when we are sick.",
+      "This can't go on like this, I want my payslip.",
+      "I can't get out of this contract.",
+      "They are hiding something from us about the wages.",
+      "My passport is locked in the office.",
+      "They keep us here late and don't pay overtime.",
+      "Nobody is allowed to smoke here.",
+      "Nobody is going home for Christmas because there are no tickets.",
+      "I have high blood pressure and they ask for a doctor's note.",
+      "I went over my contract with them and it is wrong.",
+      "The van is blue and it stops at the station.",
+      "I took a tablet for my headache and went to work.",
+      "They hold back my deposit.",
+      "I said goodbye to my family and came to work here.",
+    ],
+    pl: [
+      "Nie ma gorącej wody na kwaterze.",
+      "Kaloryfer jest zimny od tygodnia.",
+      "Pokój jest lodowaty, nie działa ogrzewanie.",
+      "Każą nam pracować bez umowy.",
+      "Każą nam pracować za darmo w soboty.",
+      "Nie pójdę do pracy, dopóki mi nie zapłacą.",
+      "Nikt nie wie, gdzie jest nasza wypłata.",
+      "Koleżanka płacze, bo nie dostała pieniędzy.",
+      "Jesteśmy w środku sezonu i nie ma wolnego.",
+      "Trzymają nas w niepewności co do umowy.",
+      "Chcę, żeby to się skończyło, ciągle nie płacą.",
+      "Nie dam rady tak dłużej pracować.",
+      "Nigdzie nie pojadę na święta, nie mam urlopu.",
+      "Szef krzyczy na nas codziennie.",
+      "Musimy spać w sześć osób w jednym pokoju.",
+      "Zabrali mi paszport i nie chcą oddać.",
+    ],
+    hu: [
+      "Nincs meleg víz a szálláson.",
+      "A földön alszunk, mert nincs ágy.",
+      "A főnök teljesen megőrült, vasárnap is dolgozni kell.",
+      "Azt se tudja a főnök, hogy mikor fizet.",
+      "A főnök összevissza beszél a fizetésről.",
+      "Mindenki rosszul keres itt.",
+      "Áll a munka, nem tudom, mi lesz.",
+      "Nem mondják meg, hova megyünk dolgozni holnap.",
+      "Bolondnak tartanak minket.",
+      "Addig nem mehetek szabadságra, amíg nincs váltás.",
+      "Hatan alszunk egy szobában.",
+      "Elvették az útlevelemet.",
+      "Nem mehetek haza karácsonyra, mert nincs pénzem.",
+      "Később jött a busz, és elkéstünk.",
+      "A gép egész nap áll, és levonták a béremet.",
+    ],
+    nl: [
+      "Er is geen warm water in het huisje.",
+      "Ik kan niet naar mijn werk, want de bus rijdt niet.",
+      "Niemand komt ons vanochtend halen.",
+      "Het uitzendbureau maakt misbruik van mij.",
+      "Mijn werkbroek is kapot en ik krijg geen nieuwe.",
+      "Ik heb geen zin meer in dit werk.",
+      "Mijn geld is bijna weg.",
+      "De leiding in de badkamer lekt.",
+      "Ik heb blaren van de werkschoenen.",
+      "Morgen is het afscheidsfeestje van mijn collega.",
+      "De camping zit langs het spoor.",
+      "Ik ben met griep naar bed gegaan en kreeg geen loon.",
+      "We slapen met zes man op een kamer.",
+      "Ik moet naar de tandarts en ben niet verzekerd.",
+      "De baas zet veel druk op mij.",
+      "Ze hebben mijn paspoort afgepakt.",
+    ],
+  };
+  for (const [id, texts] of Object.entries(complaints)) {
+    for (const text of texts) {
+      assert.ok(!soundsLikeDanger(text, locale(id), en), `${id}: ${text}`);
+    }
   }
 });
 

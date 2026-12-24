@@ -10,6 +10,7 @@ import { containsAny } from "../text.js";
 
 const ENGLISH = {
   askWhere: "Okay. Where is this, and who do you work for?",
+  askCountry: "And which country is that in?",
   readBack: (facts        ) => `Let me read that back. You said: ${facts} Is that right?`,
   correct: "Sorry. What should I change?",
   saved:
@@ -23,6 +24,7 @@ const ENGLISH = {
 
 const POLISH                 = {
   askWhere: "Rozumiem. Gdzie to jest i jaka firma tam zatrudnia?",
+  askCountry: "A w jakim to jest kraju?",
   readBack: (facts) => `Powtórzę, co mam zapisane: ${facts} Czy to się zgadza?`,
   correct: "Przepraszam. Co mam zmienić?",
   saved:
@@ -36,6 +38,7 @@ const POLISH                 = {
 
 const HUNGARIAN                 = {
   askWhere: "Értem. Hol történt ez, és melyik cégnél dolgozik?",
+  askCountry: "És ez melyik országban van?",
   readBack: (facts) => `Visszaolvasom, amit felírtam: ${facts} Jól értettem?`,
   correct: "Elnézést. Mit javítsak ki?",
   saved:
@@ -49,6 +52,7 @@ const HUNGARIAN                 = {
 
 const DUTCH                 = {
   askWhere: "Goed. Waar is dat, en voor welk bedrijf werkt u?",
+  askCountry: "En in welk land is dat?",
   readBack: (facts) => `Ik herhaal wat ik heb opgeschreven: ${facts} Klopt dat?`,
   correct: "Sorry. Wat moet ik veranderen?",
   saved:
@@ -62,7 +66,47 @@ const DUTCH                 = {
 
 const SENTENCES                                 = { pl: POLISH, hu: HUNGARIAN, nl: DUTCH };
 
+/** How callers name a country. If one is missing here, the line asks once more than it has to. */
+const COUNTRIES                           = {
+  en: [
+    "netherlands", "holland", "germany", "belgium", "luxembourg", "france", "austria", "switzerland",
+    "poland", "hungary", "romania", "bulgaria", "ukraine", "czech republic", "czechia", "slovakia",
+    "slovenia", "croatia", "united kingdom", "uk", "britain", "england", "scotland", "wales", "ireland",
+    "denmark", "sweden", "norway", "finland", "iceland", "spain", "portugal", "italy", "greece", "malta",
+    "cyprus", "lithuania", "latvia", "estonia",
+  ],
+  pl: [
+    "holandi*", "niderland*", "niemczech", "niemcy", "niemiec", "belgi*", "luksemburg*", "francj*",
+    "austri*", "szwajcari*", "polsce", "węgrzech", "węgry", "rumuni*", "bułgari*", "ukrainie", "ukraina",
+    "czechach", "czechy", "słowacj*", "słoweni*", "chorwacj*", "wielkiej brytanii", "wielka brytania",
+    "anglii", "anglia", "szkocj*", "walii", "irlandi*", "danii", "szwecj*", "norwegi*", "finlandi*",
+    "islandi*", "hiszpani*", "portugali*", "włoszech", "włochy", "grecj*", "malcie", "cyprze", "litwie",
+    "łotwie", "estonii",
+  ],
+  hu: [
+    "hollandi*", "németország*", "belgium*", "luxemburg*", "franciaország*", "ausztri*", "svájcban",
+    "svájc", "lengyelország*", "magyarország*", "romániá*", "románia", "bulgári*", "ukrajn*",
+    "csehország*", "szlováki*", "szlovéni*", "horvátország*", "nagy britanni*", "angliá*", "anglia",
+    "egyesült királyság*", "skóci*", "walesben", "írország*", "dániá*", "dánia", "svédország*",
+    "norvégi*", "finnország*", "izland*", "spanyolország*", "portugáli*", "olaszország*", "görögország*",
+    "máltá*", "ciprus*", "litvániá*", "lettország*", "észtország*",
+  ],
+  nl: [
+    "nederland", "holland", "duitsland", "belgië", "luxemburg", "frankrijk", "oostenrijk", "zwitserland",
+    "polen", "hongarije", "roemenië", "bulgarije", "oekraïne", "tsjechië", "slowakije", "slovenië",
+    "kroatië", "groot brittannië", "verenigd koninkrijk", "engeland", "schotland", "wales", "ierland",
+    "denemarken", "zweden", "noorwegen", "finland", "ijsland", "spanje", "portugal", "italië",
+    "griekenland", "malta", "cyprus", "litouwen", "letland", "estland",
+  ],
+};
+
+/** The website's made-up caller answers this question only if it was asked. */
+export function asksForCountry(text        )          {
+  return [ENGLISH, ...Object.values(SENTENCES)].some(({ askCountry }) => text.includes(askCountry));
+}
+
 const WORDS = {
+  unknown: ["don't know", "no idea", "not sure", "nie wiem", "nem tudom", "weet ik niet", "weet het niet", "geen idee"],
   yes: ["yes", "yeah", "correct", "that's right", "right", "tak", "zgadza się", "dokładnie", "igen", "ja", "klopt"],
   no: ["no", "nope", "nothing", "that's all", "nie", "to wszystko", "dziękuję", "nem", "nee"],
   authority: ["inspectorate", "inspector", "authority", "inspekcj*", "felügyelet*", "arbeidsinspectie"],
@@ -108,7 +152,9 @@ function factsInAnyWording(messages                    , say                )   
     }
     if (message.role !== "caller") continue;
     const { text } = message;
-    const wasAsked = asked.includes(say.askWhere) || asked.includes(say.correct);
+    // Not knowing the country is an answer, but nothing to write down.
+    if (asked.includes(say.askCountry) && containsAny(text, WORDS.unknown)) continue;
+    const wasAsked = [say.askWhere, say.askCountry, say.correct].some((question) => asked.includes(question));
     const isTopic = Object.values(CATEGORY_WORDS).some((words) => containsAny(text, words));
     const isQuestion = containsAny(text, WORDS.legal) || containsAny(text, WORDS.privacy);
     // After that, "text me a summary" says what to do with the report. It is not a part of it.
@@ -116,6 +162,26 @@ function factsInAnyWording(messages                    , say                )   
     if (wasAsked || isTopic || text.split(" ").length > 3) facts.push(sentence(text));
   }
   return facts;
+}
+
+/** The country in the caller's own words, for example "Hollandiában". */
+function countryIn(text        , language        )                     {
+  const names = [...COUNTRIES.en , ...(COUNTRIES[language] ?? [])];
+  const words = text.split(/[\s,.;:!?]+/).filter(Boolean);
+  for (const length of [1, 2]) {
+    for (let i = 0; i + length <= words.length; i++) {
+      const part = words.slice(i, i + length).join(" ");
+      if (containsAny(part, names)) return part;
+    }
+  }
+  return undefined;
+}
+
+function answerAfter(messages                    , question        )                     {
+  const asked = messages.findIndex((m) => m.role === "agent" && m.text.includes(question));
+  const answer = asked < 0 ? undefined : messages.slice(asked).find((m) => m.role === "caller");
+  if (answer?.role !== "caller" || containsAny(answer.text, WORDS.unknown)) return undefined;
+  return answer.text.replace(/[.!?]+$/, "");
 }
 
 function nextStep({ system, messages, language }            , anyWording         )       {
@@ -161,13 +227,19 @@ function nextStep({ system, messages, language }            , anyWording        
       category,
       summary: what,
       location: where || "unknown",
+      country: countryIn(summary, language) ?? answerAfter(messages, say.askCountry) ?? "unknown",
       employer: "unknown",
       caller_confirmed: true,
     };
     return { tool: { name: "save_report", input } };
   }
   if (anyWording && facts.length === 0) return { text: say.more };
-  return { text: facts.length < 2 ? say.askWhere : say.readBack(summary) };
+  if (facts.length < 2) return { text: say.askWhere };
+  if (anyWording && !countryIn(summary, language)) {
+    const wasAsked = messages.some((m) => m.role === "agent" && m.text.includes(say.askCountry));
+    if (!wasAsked) return { text: say.askCountry };
+  }
+  return { text: say.readBack(summary) };
 }
 
 export class ScriptedClient                      {
