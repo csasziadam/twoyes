@@ -15,7 +15,7 @@ const FILES: Record<string, string> = {
   "/try.js": "try.js",
   "/cards.js": "cards.js",
 };
-const COOKIE = "safeline_visitor";
+const COOKIE = "twoyes_visitor";
 const WRONG_CODE_DELAY_MS = 1_000;
 
 export class TestPage {
@@ -52,7 +52,7 @@ export class TestPage {
     if (request.method !== "POST") throw new HttpError(405, "Not allowed");
     // Browsers always send Origin with a POST. Only our own page may send one here.
     const { origin } = new URL(this.#line.config.publicUrl);
-    if (request.headers.origin !== origin || request.headers["x-safeline-duty"] !== "1") {
+    if (request.headers.origin !== origin || request.headers["x-twoyes-duty"] !== "1") {
       throw new HttpError(403, "Wrong origin");
     }
     const input = parseJson(await readBody(request));

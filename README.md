@@ -1,4 +1,4 @@
-# SafeLine
+# TwoYes
 
 A phone line for people who work abroad. Callers report unsafe housing, unpaid wages, dangerous
 transport or an emergency in their own language, by talking. Nothing irreversible happens until a
@@ -6,7 +6,7 @@ person on duty says yes, and that person can stop any call with one button.
 
 Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude on Amazon Bedrock.
 
-By **Adam Csaszi** · [Try it in your browser](https://csasziadam.github.io/safeline/) ·
+By **Adam Csaszi** · [Try it in your browser](https://csasziadam.github.io/twoyes/) ·
 [What the real calls showed](FINDINGS.md) · [MIT license](LICENSE)
 
 **Status:** a prototype, and there is no number to call. On December 24, 2026 it held four real phone
@@ -18,15 +18,15 @@ I built this on my own, with Claude Code, and paid for the calls myself. Testing
 languages takes more calls, time and money than I can give it for free, so I am publishing it as it is,
 with its gaps named.
 
-SafeLine is not an emergency service. In danger, call 112, or 999 in the UK. It is also not connected with
-Safeline, the charity in the UK that supports survivors of sexual abuse
-([safeline.org.uk](https://www.safeline.org.uk/)).
+TwoYes is not an emergency service. In danger, call 112, or 999 in the UK.
+
+Until December 24, 2026 this project was called SafeLine, and older commits still say so.
 
 ## What a call is like
 
 1. The caller picks a language with a key or simply starts talking.
-2. SafeLine asks what happened and where, one question at a time, and reads the report back.
-3. If the caller wants the report sent, SafeLine first says what cannot be undone, then asks for a
+2. TwoYes asks what happened and where, one question at a time, and reads the report back.
+3. If the caller wants the report sent, TwoYes first says what cannot be undone, then asks for a
    clear yes.
 4. The person on duty sees the exact text and approves or rejects it. No answer means no.
 5. The caller hears what was decided.
@@ -37,10 +37,10 @@ undone. Key 0 always asks for a person.
 Whether a female or a male voice answers is chosen in the browser: for each language on the duty
 console, and for a running call with one click. The caller is never bothered with it.
 
-If the caller pauses in the middle of a sentence, SafeLine waits for the rest before it answers. What
+If the caller pauses in the middle of a sentence, TwoYes waits for the rest before it answers. What
 they say while their report is being saved is answered right after, and the report is saved once.
 
-SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
+TwoYes only answers. It never calls anyone, except to connect a caller who asks for a person to
 the number in `DUTY_PHONE`, and for [a first test](#let-the-line-call-you) with your own phone.
 
 ## How it is put together
@@ -117,8 +117,8 @@ behind a tunnel.
 ### Run it in a container
 
 ```sh
-docker build -t safeline .
-docker run --env-file .env -p 8080:8080 -v safeline-data:/data safeline
+docker build -t twoyes .
+docker run --env-file .env -p 8080:8080 -v twoyes-data:/data twoyes
 ```
 
 Everything that has to survive a restart is in `/data`. Run exactly one copy: calls are kept in
@@ -213,7 +213,7 @@ delivered. The link `/try#your-access-code` fills in the access code by itself.
 
 ### Keep the cost under control
 
-A public phone number can be abused, and every minute costs money. SafeLine limits calls at the same
+A public phone number can be abused, and every minute costs money. TwoYes limits calls at the same
 time, calls per number, and calls, minutes and model requests per day, and it ends calls that take too
 long. [`.env.example`](.env.example) lists the settings. A caller over a limit hears the emergency
 number in every language before the line closes. Visitors' test calls do not count against their
@@ -251,7 +251,7 @@ accepts that model name. If Twilio refuses it, the call falls back to the menu.
 - If Twilio does not answer within ten seconds, the line says that nothing was sent. In rare cases
   the message may still have gone out.
 - Reports are plain files on the server, readable only by the user who runs it.
-- The word lists for danger will miss things. SafeLine is not an emergency service.
+- The word lists for danger will miss things. TwoYes is not an emergency service.
 - The daily limits protect the budget, not the caller: when strangers use them up, the line is closed
   for everyone until midnight UTC.
 - It gives no legal advice.

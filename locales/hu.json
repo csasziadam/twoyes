@@ -60,7 +60,7 @@
   ],
   "nativeReviewed": false,
   "phrases": {
-    "greeting": "Jó napot, ez a SafeLine, automata telefonvonal külföldön dolgozóknak.",
+    "greeting": "Jó napot, ez a Two Yes, automata telefonvonal külföldön dolgozóknak.",
     "menuDefault": "Magyarul: nyomja meg a négyes gombot, vagy mondja el, mi történt.",
     "menuOther": "Magyarul: nyomja meg ezt a gombot: {digit}.",
     "ready": "Rendben, magyarul beszélünk.",

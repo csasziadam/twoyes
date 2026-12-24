@@ -37,7 +37,7 @@ const CALLS: DemoCall[] = [
     ],
   },
   {
-    title: "English, a dangerous van. Try STOP while SafeLine is speaking.",
+    title: "English, a dangerous van. Try STOP while TwoYes is speaking.",
     script: [
       [/po polsku/i, "The van to work has no seat belts."],
       [/Where is this/, "Near Breda, and the driver is from the agency."],

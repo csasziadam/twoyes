@@ -25,7 +25,7 @@ const LIVE: Env = {
 };
 
 function start(env: Env = {}) {
-  const DATA_DIR = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const DATA_DIR = mkdtempSync(join(tmpdir(), "twoyes-test-"));
   const config = loadConfig({ DATA_DIR, PORT: "0", DUTY_PORT: "0", MS_PER_CHARACTER: "0", ...env });
   // Nothing in the tests may reach AWS or Twilio, not even in live mode.
   return startApp(config, { llm: new ScriptedClient(1), control: FakePhone.control });
@@ -112,7 +112,7 @@ test("the duty console cannot be used from another web page", async () => {
     const post = (headers: Record<string, string>) =>
       fetch(stop, { method: "POST", body: "{}", headers }).then((r) => r.status);
     assert.equal(await post({}), 403, "needs our own header");
-    const header = { "x-safeline-duty": "1" };
+    const header = { "x-twoyes-duty": "1" };
     assert.equal(await post({ ...header, origin: "https://evil.example.com" }), 403);
     assert.equal(await post(header), 404, "there is no such call");
     assert.equal(await get(`${app.dutyUrl}/api/state`, { host: "evil.example.com" }), 403);
@@ -164,15 +164,15 @@ test("the test page needs the code, and only its own page may use it", async () 
         body: JSON.stringify({ code }),
         headers,
       });
-    const ours = { origin: PUBLIC_URL, "x-safeline-duty": "1" };
+    const ours = { origin: PUBLIC_URL, "x-twoyes-duty": "1" };
     assert.equal(await get(`${app.localUrl}/try`, {}), 200);
     assert.equal(await get(`${app.localUrl}/trying`, {}), 404);
     assert.equal(await get(`${app.localUrl}/try/duty.js`, {}), 401);
     assert.equal(await get(`${app.localUrl}/try/api/state`, {}), 401);
-    assert.equal(await get(`${app.localUrl}/try/api/events`, { cookie: "safeline_visitor=x" }), 401);
+    assert.equal(await get(`${app.localUrl}/try/api/events`, { cookie: "twoyes_visitor=x" }), 401);
     assert.equal((await signIn("not-the-right-code", ours)).status, 403);
     assert.equal((await signIn(CODE, { ...ours, origin: "https://evil.example.com" })).status, 403);
-    assert.equal((await signIn(CODE, { "x-safeline-duty": "1" })).status, 403);
+    assert.equal((await signIn(CODE, { "x-twoyes-duty": "1" })).status, 403);
 
     const response = await signIn(CODE, ours);
     assert.equal(response.status, 200);

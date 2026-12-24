@@ -23,7 +23,7 @@ const sign = (url: string, params: Record<string, string>) => ({
 });
 
 async function start(env: Env = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "twoyes-test-"));
   const config = loadConfig({
     MODE: "live",
     PUBLIC_URL,

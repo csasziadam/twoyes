@@ -34,7 +34,7 @@ export function createDutyServer(line: Line): Server {
 
       if (request.method !== "POST") throw new HttpError(405, "Not allowed");
       // A web page elsewhere cannot set this header without asking this server first.
-      if (request.headers["x-safeline-duty"] !== "1") throw new HttpError(403, "Missing header");
+      if (request.headers["x-twoyes-duty"] !== "1") throw new HttpError(403, "Missing header");
       if (!path.startsWith("/api/")) throw new HttpError(404, "Not found");
       const input = parseJson(await readBody(request));
       const language = path.match(/^\/api\/voices\/(\w+)$/)?.[1];

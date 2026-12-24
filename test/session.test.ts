@@ -46,7 +46,7 @@ const SAVE = tool("save_report", {
 const SEND = tool("request_send", { to: "authority" });
 
 function call(answers: Answer[] = [], env: Env = {}, from = "+310000678", outbound = false) {
-  const dataDir = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "twoyes-test-"));
   const config = loadConfig({ DATA_DIR: dataDir, MS_PER_CHARACTER: "0", ...env });
   const llm = new Puppet(answers);
   const cut: string[] = [];

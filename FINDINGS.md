@@ -1,8 +1,8 @@
 # What the real calls showed
 
-On December 24, 2026 SafeLine held four real phone calls through Twilio ConversationRelay, all with its
-developer, on a Polish mobile number. Each of them changed the code. These are the things that a
-simulator had not shown us, for anyone who builds something similar.
+On December 24, 2026 TwoYes, then still called SafeLine, held four real phone calls through Twilio
+ConversationRelay, all with its developer, on a Polish mobile number. Each of them changed the code. These
+are the things that a simulator had not shown us, for anyone who builds something similar.
 
 **How far to trust this:** one phone, one speaker, one day, and most sentences were said once. The times
 come from our own server's log of every message. We describe what we saw, not how Twilio works inside,
@@ -105,7 +105,7 @@ know whether both run side by side on a real call, or how much better the words 
 
 ## 5. Not from these calls: ElevenLabs' own pages
 
-SafeLine speaks with ElevenLabs voices. These two things did not happen in SafeLine. The developer met them
+TwoYes speaks with ElevenLabs voices. These two things did not happen in TwoYes. The developer met them
 earlier on ElevenLabs' own pages, and they may help people who build voice agents.
 
 - **Crackling, December 15, 2026.** On the public test page of an agent, opened on a phone, the voice

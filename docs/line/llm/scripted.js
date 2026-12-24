@@ -14,7 +14,7 @@ const ENGLISH = {
   correct: "Sorry. What should I change?",
   saved:
     "Good, that's saved. I can send it to the labour inspectorate, send it to your employer, or text you a summary. Or we just keep it here. What would you like?",
-  sms: (facts        ) => `SafeLine: we saved your report. You said: ${facts}`,
+  sms: (facts        ) => `TwoYes: we saved your report. You said: ${facts}`,
   urgent: "Okay, I've passed that on to the person on duty. I'm staying on the line with you.",
   legal: "I can't give legal advice, but I can connect you to a person. Would you like that?",
   privacy: "Only the person on duty and whoever receives it.",
@@ -27,7 +27,7 @@ const POLISH                 = {
   correct: "Przepraszam. Co mam zmienić?",
   saved:
     "Dobrze, zapisane. Zgłoszenie może trafić do inspekcji pracy, do pracodawcy, albo mogę wysłać SMS z podsumowaniem. Może też zostać tylko u nas. Co wybieramy?",
-  sms: (facts) => `SafeLine: zgłoszenie jest zapisane. Treść: ${facts}`,
+  sms: (facts) => `TwoYes: zgłoszenie jest zapisane. Treść: ${facts}`,
   urgent: "Dobrze, osoba na dyżurze już to widzi. Zostaję na linii.",
   legal: "Nie udzielam porad prawnych, ale mogę połączyć z człowiekiem. Czy tak zrobić?",
   privacy: "Tylko osoba na dyżurze i odbiorca zgłoszenia.",
@@ -40,7 +40,7 @@ const HUNGARIAN                 = {
   correct: "Elnézést. Mit javítsak ki?",
   saved:
     "Rendben, elmentettem. Elküldhetem a munkaügyi felügyeletnek, a munkáltatónak, vagy SMS-ben önnek egy összefoglalót. Az is lehet, hogy csak nálunk marad. Mi legyen?",
-  sms: (facts) => `SafeLine: a bejelentést elmentettük. Tartalma: ${facts}`,
+  sms: (facts) => `TwoYes: a bejelentést elmentettük. Tartalma: ${facts}`,
   urgent: "Rendben, az ügyeletes már látja. Vonalban maradok.",
   legal: "Jogi tanácsot nem adhatok, de kapcsolhatok egy embert. Szeretné?",
   privacy: "Csak az ügyeletes, és az, aki megkapja.",
@@ -53,7 +53,7 @@ const DUTCH                 = {
   correct: "Sorry. Wat moet ik veranderen?",
   saved:
     "Goed, dat is opgeslagen. Ik kan het naar de arbeidsinspectie sturen, naar uw werkgever, of u een samenvatting per sms sturen. Het kan ook alleen hier blijven. Wat wilt u?",
-  sms: (facts) => `SafeLine: uw melding is opgeslagen. Inhoud: ${facts}`,
+  sms: (facts) => `TwoYes: uw melding is opgeslagen. Inhoud: ${facts}`,
   urgent: "Goed, de medewerker ziet het al. Ik blijf aan de lijn.",
   legal: "Ik mag geen juridisch advies geven, maar ik kan u doorverbinden. Wilt u dat?",
   privacy: "Alleen de medewerker en degene die het ontvangt.",
@@ -100,14 +100,19 @@ function factsOf(messages                    )           {
 function factsInAnyWording(messages                    , say                )           {
   const facts           = [];
   let asked = "";
+  let isSaved = false;
   for (const message of messages) {
-    if (message.role === "agent") asked = message.text;
+    if (message.role === "agent") {
+      asked = message.text;
+      isSaved ||= asked.includes(say.saved);
+    }
     if (message.role !== "caller") continue;
     const { text } = message;
     const wasAsked = asked.includes(say.askWhere) || asked.includes(say.correct);
     const isTopic = Object.values(CATEGORY_WORDS).some((words) => containsAny(text, words));
     const isQuestion = containsAny(text, WORDS.legal) || containsAny(text, WORDS.privacy);
-    if (isQuestion) continue;
+    // After that, "text me a summary" says what to do with the report. It is not a part of it.
+    if (isQuestion || (isSaved && !isTopic && !wasAsked)) continue;
     if (wasAsked || isTopic || text.split(" ").length > 3) facts.push(sentence(text));
   }
   return facts;

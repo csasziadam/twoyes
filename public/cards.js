@@ -80,7 +80,7 @@ export function showError(message) {
 export async function post(path, body) {
   const response = await fetch(API + path, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-safeline-duty": "1" },
+    headers: { "content-type": "application/json", "x-twoyes-duty": "1" },
     body: JSON.stringify({ ...body, by: nameInput.value }),
   });
   if (!response.ok) throw new Error(await response.text());
@@ -202,7 +202,7 @@ function updateTranscript(list, lines) {
   for (const line of lines.slice(list.childElementCount)) {
     const item = document.createElement("li");
     item.className = line.who;
-    item.dataset.who = { caller: "Caller", agent: "SafeLine", note: "Duty" }[line.who];
+    item.dataset.who = { caller: "Caller", agent: "TwoYes", note: "Duty" }[line.who];
     item.textContent = line.text;
     list.append(item);
   }

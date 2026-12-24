@@ -45,7 +45,7 @@ export default [
   "style": "Use simple words. Many callers are not native speakers.",
   "nativeReviewed": false,
   "phrases": {
-   "greeting": "Hello, this is SafeLine, an automated assistant for people working abroad.",
+   "greeting": "Hello, this is Two Yes, an automated assistant for people working abroad.",
    "menuDefault": "For English, press 1, or just tell me what happened. To speak to a person, press 0.",
    "menuOther": "For English, press {digit}.",
    "ready": "Okay, we'll speak English.",
@@ -219,7 +219,7 @@ export default [
   ],
   "nativeReviewed": false,
   "phrases": {
-   "greeting": "Dzień dobry, tu SafeLine, automatyczna infolinia dla osób pracujących za granicą.",
+   "greeting": "Dzień dobry, tu Two Yes, automatyczna infolinia dla osób pracujących za granicą.",
    "menuDefault": "Po polsku: proszę nacisnąć 2 albo od razu powiedzieć, co się stało. Rozmowa z człowiekiem: 0.",
    "menuOther": "Po polsku: proszę nacisnąć {digit}.",
    "ready": "Dobrze, rozmawiamy po polsku.",
@@ -596,7 +596,7 @@ export default [
   ],
   "nativeReviewed": false,
   "phrases": {
-   "greeting": "Jó napot, ez a SafeLine, automata telefonvonal külföldön dolgozóknak.",
+   "greeting": "Jó napot, ez a Two Yes, automata telefonvonal külföldön dolgozóknak.",
    "menuDefault": "Magyarul: nyomja meg a négyes gombot, vagy mondja el, mi történt.",
    "menuOther": "Magyarul: nyomja meg ezt a gombot: {digit}.",
    "ready": "Rendben, magyarul beszélünk.",
@@ -1034,7 +1034,7 @@ export default [
   ],
   "nativeReviewed": false,
   "phrases": {
-   "greeting": "Hallo, dit is SafeLine, een digitale assistent voor mensen die in het buitenland werken.",
+   "greeting": "Hallo, dit is Two Yes, een digitale assistent voor mensen die in het buitenland werken.",
    "menuDefault": "Voor Nederlands, toets 5, of vertel meteen wat er is gebeurd.",
    "menuOther": "Voor Nederlands, toets {digit}.",
    "ready": "Goed, we spreken Nederlands.",

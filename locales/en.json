@@ -44,7 +44,7 @@
   "style": "Use simple words. Many callers are not native speakers.",
   "nativeReviewed": false,
   "phrases": {
-    "greeting": "Hello, this is SafeLine, an automated assistant for people working abroad.",
+    "greeting": "Hello, this is Two Yes, an automated assistant for people working abroad.",
     "menuDefault": "For English, press 1, or just tell me what happened. To speak to a person, press 0.",
     "menuOther": "For English, press {digit}.",
     "ready": "Okay, we'll speak English.",

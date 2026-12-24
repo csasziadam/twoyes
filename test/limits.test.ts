@@ -9,7 +9,7 @@ const ANNA = "+447700900123";
 const BEN = "+447700900456";
 const NOON = Date.parse("2027-01-10T12:00:00Z");
 
-function limits(settings: Partial<LimitSettings>, dir = mkdtempSync(join(tmpdir(), "safeline-test-"))) {
+function limits(settings: Partial<LimitSettings>, dir = mkdtempSync(join(tmpdir(), "twoyes-test-"))) {
   const none = { callsAtOnce: 0, callsPerNumber: 0, callsPerDay: 0, minutesPerDay: 0, modelRequestsPerDay: 0 };
   return { dir, limits: new Limits({ ...none, ...settings }, dir) };
 }

@@ -26,7 +26,7 @@ interface Scene {
   sentMessages(): number;
 }
 
-const LABEL = { caller: "Caller  ", agent: "SafeLine", twilio: "Twilio  " };
+const LABEL = { caller: "Caller  ", agent: "TwoYes  ", twilio: "Twilio  " };
 
 /** Settings that only some of the calls need. */
 interface Setup {
@@ -434,7 +434,7 @@ async function play(
   run: (scene: Scene) => Promise<void>,
   { env, llm = new ScriptedClient(10) }: Setup = {},
 ): Promise<boolean> {
-  const dataDir = mkdtempSync(join(tmpdir(), "safeline-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "twoyes-"));
   const config = loadConfig({
     DATA_DIR: dataDir,
     ENABLED_LANGUAGES: "en,pl,hu,nl",

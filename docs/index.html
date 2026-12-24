@@ -7,21 +7,21 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'"
     />
-    <title>SafeLine by Adam Csaszi: try it in your browser</title>
+    <title>TwoYes by Adam Csaszi: try it in your browser</title>
     <meta
       name="description"
       content="A phone line for people who work abroad. Talk or type to it in your browser, for free, in English, Polish, Hungarian or Dutch. By Adam Csaszi."
     />
     <meta name="author" content="Adam Csaszi" />
     <meta name="theme-color" content="#0d2531" />
-    <meta property="og:title" content="SafeLine by Adam Csaszi" />
+    <meta property="og:title" content="TwoYes by Adam Csaszi" />
     <meta
       property="og:description"
       content="A phone line for people who work abroad. The AI listens, a person decides what gets sent. Try it in your browser."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:url" content="https://csasziadam.github.io/safeline/" />
-    <link rel="canonical" href="https://csasziadam.github.io/safeline/" />
+    <meta property="og:url" content="https://csasziadam.github.io/twoyes/" />
+    <link rel="canonical" href="https://csasziadam.github.io/twoyes/" />
     <link rel="icon" href="icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="site.css" />
     <script type="module" src="site.js"></script>
@@ -29,11 +29,11 @@
   <body>
     <div class="stage">
       <header class="wrap top">
-        <p class="name"><img src="icon.svg" alt="" width="36" height="36" />SafeLine <span>by Adam Csaszi</span></p>
+        <p class="name"><img src="icon.svg" alt="" width="36" height="36" />TwoYes <span>by Adam Csaszi</span></p>
         <nav aria-label="Main">
           <a href="#how">How it works</a>
           <a href="#status">Where it stands</a>
-          <a href="https://github.com/csasziadam/safeline">Code</a>
+          <a href="https://github.com/csasziadam/twoyes">Code</a>
         </nav>
       </header>
 
@@ -42,7 +42,7 @@
           <div id="intro">
             <h1>The AI listens. A person decides what gets sent.</h1>
             <p class="lead">
-              SafeLine is a phone line for people who work abroad. They report unpaid wages, unsafe housing
+              TwoYes is a phone line for people who work abroad. They report unpaid wages, unsafe housing
               or dangerous transport in their own language.
             </p>
             <p>Try both sides of it here, for free. Your browser is the phone.</p>
@@ -72,7 +72,7 @@
               <legend>Who are you in this call?</legend>
               <label>
                 <input type="radio" name="role" value="caller" checked />
-                <span><strong>I need help</strong> You talk or type. SafeLine answers.</span>
+                <span><strong>I need help</strong> You talk or type. TwoYes answers.</span>
               </label>
               <label>
                 <input type="radio" name="role" value="duty" />
@@ -92,7 +92,7 @@
           </div>
 
           <div class="screen center" id="screen-ringing" hidden>
-            <p class="big" id="ring-who">SafeLine</p>
+            <p class="big" id="ring-who">TwoYes</p>
             <p id="ring-what">is calling you</p>
             <div class="ring" aria-hidden="true"><i></i><i></i><i></i></div>
             <div class="buttons">
@@ -111,7 +111,7 @@
             <ol id="transcript" tabindex="0" role="log" aria-label="What was said"></ol>
             <div id="controls">
               <p class="small" id="note" role="status"></p>
-              <button id="hint" type="button"></button>
+              <div id="hints"></div>
               <form id="form">
                 <button id="mic" type="button" aria-pressed="false">Talk</button>
                 <input id="text" autocomplete="off" maxlength="300" aria-label="What you say" placeholder="or type here" />
@@ -135,7 +135,7 @@
       <ol class="steps">
         <li>
           <h3>The caller talks</h3>
-          <p>SafeLine asks one question at a time and reads the report back.</p>
+          <p>TwoYes asks one question at a time and reads the report back.</p>
         </li>
         <li>
           <h3>The caller says yes</h3>
@@ -182,6 +182,13 @@
           <dd>The two yeses, STOP, the danger words, the fixed sentences and the decision log.</dd>
         </div>
         <div>
+          <dt>Text messages</dt>
+          <dd>
+            A caller can ask for the report as a text message. It needs the same two yeses. Here the text only
+            appears on the screen; on one of the real calls it arrived on a phone.
+          </dd>
+        </div>
+        <div>
           <dt>Simpler than on the phone</dt>
           <dd>
             Your browser listens and speaks, and a short script answers instead of Claude. It understands
@@ -191,7 +198,7 @@
         <div>
           <dt>Why your real phone does not ring</dt>
           <dd>
-            It could: SafeLine called mine. But every real call costs money, and this project has no budget.
+            It could: TwoYes called mine. But every real call costs money, and this project has no budget.
           </dd>
         </div>
         <div>
@@ -238,7 +245,7 @@
         </div>
       </dl>
       <p class="after">
-        <a href="https://github.com/csasziadam/safeline/blob/main/FINDINGS.md"
+        <a href="https://github.com/csasziadam/twoyes/blob/main/FINDINGS.md"
           >What the real calls showed, with the measurements</a
         >
       </p>
@@ -252,11 +259,7 @@
           Not an official product of either company.
         </p>
         <p>
-          Not connected with Safeline, the charity in the UK that supports survivors of sexual abuse:
-          <a href="https://www.safeline.org.uk/">safeline.org.uk</a>.
-        </p>
-        <p>
-          <a href="https://github.com/csasziadam/safeline">The code is open, under the MIT license</a>
+          <a href="https://github.com/csasziadam/twoyes">The code is open, under the MIT license</a>
         </p>
       </div>
     </footer>

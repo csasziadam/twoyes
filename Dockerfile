@@ -1,4 +1,4 @@
-# SafeLine in a container. It needs the settings of live mode, see .env.example.
+# TwoYes in a container. It needs the settings of live mode, see .env.example.
 # Only port 8080 is for the outside. The duty console stays on 127.0.0.1 inside the container.
 FROM node:24-slim
 WORKDIR /app

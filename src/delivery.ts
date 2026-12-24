@@ -55,7 +55,7 @@ export function twilioPost(accountSid: string, authToken: string, fetchIt = fetc
         },
         // Twilio fills in templates. As a variable, whatever a caller said stays plain text.
         body: JSON.stringify({
-          from: { address: from, name: "SafeLine" },
+          from: { address: from, name: "TwoYes" },
           to: [{ address: to, variables: { subject, text } }],
           content: { subject: "{{ subject }}", text: "{{ text }}" },
         }),
@@ -88,7 +88,7 @@ export function createCourier(config: Config, post?: Post): Courier {
       }
       const to = addressOf(kind);
       if (!emailFrom || !to) throw new Error(`There is no address for "${kind}"`);
-      return provider.email({ from: emailFrom, to, subject: `SafeLine report ${reportId}`, text });
+      return provider.email({ from: emailFrom, to, subject: `TwoYes report ${reportId}`, text });
     },
   };
 }

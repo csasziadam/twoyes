@@ -80,3 +80,30 @@ test("danger on the website is answered with the emergency number", async () => 
   assert.equal(call.view.emergency, true);
   call.hangUp();
 });
+
+const TEXTS = [
+  ["en", "no wages", "yes", "Send it to the labour inspectorate, please.", "Text me a summary, please."],
+  ["pl", "brak wypłaty", "tak", "Proszę wysłać to do inspekcji pracy.", "Proszę też wysłać mi SMS."],
+  ["hu", "nem fizettek", "igen", "Küldje el a munkaügyi felügyeletnek.", "Kérek egy összefoglalót SMS-ben."],
+  ["nl", "geen loon", "ja", "Stuur het naar de arbeidsinspectie.", "Stuur mij een samenvatting per sms."],
+] as const;
+
+for (const [language, what, yes, first, ask] of TEXTS) {
+  test(`a text message has the report in it, and not the request for it: ${language}`, async () => {
+    const { call, says } = start(language);
+    try {
+      for (const text of [what, "Venlo", yes, first, yes]) await says(text);
+      await call.decide(call.approvals[0]!.id, true, "you");
+      await sleep(20);
+      for (const text of [ask, yes]) await says(text);
+      const approval = call.approvals[1];
+      assert.equal(approval?.kind, "sms");
+      assert.equal(approval?.state, "awaiting_duty");
+      assert.ok(approval?.text.includes("Venlo"));
+      assert.ok(!approval?.text.includes(ask));
+      assert.ok(!approval?.text.includes(first));
+    } finally {
+      call.hangUp();
+    }
+  });
+}

@@ -46,7 +46,7 @@
   "style": "Use the polite form \"dumneavoastră\". Avoid adjectives and participles that show the gender of the caller or of you.",
   "nativeReviewed": false,
   "phrases": {
-    "greeting": "Bună ziua, aici SafeLine, o linie telefonică automată pentru cei care lucrează în străinătate.",
+    "greeting": "Bună ziua, aici Two Yes, o linie telefonică automată pentru cei care lucrează în străinătate.",
     "menuDefault": "Pentru română, apăsați 3 sau spuneți direct ce s-a întâmplat.",
     "menuOther": "Pentru română, apăsați {digit}.",
     "ready": "Bine, vorbim în română.",

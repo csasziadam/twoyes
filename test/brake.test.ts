@@ -11,12 +11,12 @@ const PROPOSAL: Proposal = {
   kind: "authority",
   recipient: "Labour inspectorate",
   text: "Report text",
-  reportId: "SL-TEST2",
+  reportId: "TY-TEST2",
   includeName: false,
 };
 
 function setUp({ timeoutMs = 60_000, deliver = async (_: Approval) => {} } = {}) {
-  const log = new DecisionLog(mkdtempSync(join(tmpdir(), "safeline-test-")));
+  const log = new DecisionLog(mkdtempSync(join(tmpdir(), "twoyes-test-")));
   const delivered: Approval[] = [];
   const brake = new Brake({
     log,

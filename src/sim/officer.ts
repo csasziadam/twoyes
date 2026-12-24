@@ -23,7 +23,7 @@ export class FakeOfficer {
   ): Promise<{ page: FakeOfficer; phoneCode: string }> {
     const response = await fetch(`${localUrl}/try/api/sign-in`, {
       method: "POST",
-      headers: { origin, "x-safeline-duty": "1" },
+      headers: { origin, "x-twoyes-duty": "1" },
       body: JSON.stringify({ code: accessCode }),
     });
     if (!response.ok) throw new Error(await response.text());
@@ -70,7 +70,7 @@ export class FakeOfficer {
   async #post(path: string, body: Record<string, unknown>): Promise<number> {
     const response = await fetch(this.#url + path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-safeline-duty": "1", ...this.#headers },
+      headers: { "content-type": "application/json", "x-twoyes-duty": "1", ...this.#headers },
       body: JSON.stringify({ ...body, by: this.#name }),
     });
     await response.text();

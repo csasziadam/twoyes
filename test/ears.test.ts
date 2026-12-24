@@ -100,7 +100,7 @@ test("only Twilio's messages about sound are read", () => {
 
 async function callWithEars(t: TestContext, env = {}) {
   const scribe = await FakeScribe.start();
-  const DATA_DIR = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const DATA_DIR = mkdtempSync(join(tmpdir(), "twoyes-test-"));
   const config = loadConfig({
     DATA_DIR,
     PORT: "0",

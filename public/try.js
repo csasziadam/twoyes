@@ -20,7 +20,7 @@ function start() {
     onState: ({ phoneCode, phoneNumber, closed, calls, voice: chosen }) => {
       showVoice(voice, chosen);
       $("phone-code").textContent = phoneCode;
-      $("phone").textContent = phoneNumber ?? "SafeLine";
+      $("phone").textContent = phoneNumber ?? "TwoYes";
       const live = calls.some((call) => call.state === "live");
       $("closed").hidden = !closed || live;
       $("closed").textContent = CLOSED[closed] ?? CLOSED.other;

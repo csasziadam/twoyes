@@ -711,7 +711,7 @@ export class CallSession {
           return refuse('location and employer are required. Write "unknown" if the caller does not know.');
         }
         const report: Report = {
-          id: known?.id ?? newId("SL"),
+          id: known?.id ?? newId("TY"),
           callSid: this.callSid,
           language: this.#locale.id,
           savedAt: new Date().toISOString(),

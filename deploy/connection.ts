@@ -16,7 +16,7 @@ const TALK_MS = 10_000;
 
 export function serve(port: number, host = "0.0.0.0") {
   const server = createServer((_request, response) => {
-    response.end("SafeLine connection test\n");
+    response.end("TwoYes connection test\n");
   });
   const sockets = new WebSocketServer({ server, maxPayload: 1024 });
   sockets.on("connection", (socket) => {

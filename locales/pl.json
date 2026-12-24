@@ -59,7 +59,7 @@
   ],
   "nativeReviewed": false,
   "phrases": {
-    "greeting": "Dzień dobry, tu SafeLine, automatyczna infolinia dla osób pracujących za granicą.",
+    "greeting": "Dzień dobry, tu Two Yes, automatyczna infolinia dla osób pracujących za granicą.",
     "menuDefault": "Po polsku: proszę nacisnąć 2 albo od razu powiedzieć, co się stało. Rozmowa z człowiekiem: 0.",
     "menuOther": "Po polsku: proszę nacisnąć {digit}.",
     "ready": "Dobrze, rozmawiamy po polsku.",

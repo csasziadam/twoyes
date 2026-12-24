@@ -38,7 +38,7 @@ const SAVE = tool("save_report", {
 
 /** A call in which the caller confirms a report and asks to have it sent. */
 async function callThatSends(env: Env, input: Record<string, unknown>, { down = false, visitor = false } = {}) {
-  const dataDir = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const dataDir = mkdtempSync(join(tmpdir(), "twoyes-test-"));
   const config = loadConfig({ ...env, DATA_DIR: dataDir, ...(visitor ? { TEST_PAGE_CODE: CODE } : {}) });
   const out: Record<string, unknown>[] = [];
   const accept = async (message: Record<string, unknown>) => {
@@ -167,7 +167,7 @@ test("an e-mail carries the words of a caller as plain text, never as a template
 });
 
 test("settings for delivery that cannot work are refused at the start", () => {
-  assert.throws(() => loadConfig({ SMS_FROM: "SafeLine" }), /SMS_FROM/);
+  assert.throws(() => loadConfig({ SMS_FROM: "TwoYes" }), /SMS_FROM/);
   assert.throws(() => loadConfig({ AUTHORITY_EMAIL: "a@example.org" }), /need EMAIL_FROM/);
   assert.throws(() => loadConfig({ EMAIL_FROM: "nobody" }), /must be e-mail addresses/);
 });

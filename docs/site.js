@@ -12,6 +12,7 @@ const SAMPLES = {
     where: "It's a warehouse in Venlo, the company is Northfield Packing.",
     yes: "Yes.",
     to: "Send it to the labour inspectorate, please.",
+    sms: "Text me a summary, please.",
     no: "No, thank you.",
   },
   pl: {
@@ -19,6 +20,7 @@ const SAMPLES = {
     where: "To magazyn w Venlo, firma nazywa się Northfield Packing.",
     yes: "Tak.",
     to: "Proszę wysłać to do inspekcji pracy.",
+    sms: "Proszę też wysłać mi SMS.",
     no: "Nie, dziękuję.",
   },
   hu: {
@@ -26,6 +28,7 @@ const SAMPLES = {
     where: "Egy raktárban, Venlóban, a cég neve Northfield Packing.",
     yes: "Igen.",
     to: "Küldje el a munkaügyi felügyeletnek.",
+    sms: "Kérek egy összefoglalót SMS-ben.",
     no: "Nem, köszönöm.",
   },
   nl: {
@@ -33,6 +36,7 @@ const SAMPLES = {
     where: "In een magazijn in Venlo, het bedrijf heet Northfield Packing.",
     yes: "Ja.",
     to: "Stuur het naar de arbeidsinspectie.",
+    sms: "Stuur mij een samenvatting per sms.",
     no: "Nee, dank u.",
   },
 };
@@ -309,6 +313,8 @@ class Phone {
   #startedAt = Date.now();
   #clock = setInterval(() => this.#showTime(), 1_000);
   #shownRequest;
+  /** Approved text messages, and after how many sentences each of them came. */
+  #texts = new Map();
 
   constructor() {
     const isDuty = this.#role === "duty";
@@ -433,7 +439,7 @@ class Phone {
 
   /** The made-up caller's next sentence. While the person on duty decides, they wait. */
   #letCallerAnswer() {
-    const text = this.#nextSample();
+    const [text] = this.#nextSamples();
     if (!text || !this.#isLive) return;
     clearTimeout(this.#callerTimer);
     this.#callerTimer = setTimeout(() => {
@@ -457,18 +463,20 @@ class Phone {
   #callerVoice;
   #draft;
 
-  /** What fits now. Undefined while somebody else has to act. */
-  #nextSample() {
+  /** What fits now. Nothing while somebody else has to act. */
+  #nextSamples() {
     const { report, transcript, emergency } = this.#call.view;
     const say = SAMPLES[this.#language];
     const asked = this.#call.approvals.at(-1);
-    if (emergency) return undefined;
-    if (asked?.state === "awaiting_caller") return say.yes;
-    if (asked?.state === "awaiting_duty") return undefined;
-    if (asked) return say.no;
-    if (report) return say.to;
+    if (emergency) return [];
+    if (asked?.state === "awaiting_caller") return [say.yes];
+    if (asked?.state === "awaiting_duty") return [];
+    const rest = { authority: say.to, sms: say.sms };
+    for (const { kind } of this.#call.approvals) delete rest[kind];
+    if (asked) return [...Object.values(rest), say.no];
+    if (report) return Object.values(rest);
     const answers = transcript.filter(({ who }) => who === "caller").length;
-    return [say.what, say.where][answers] ?? say.yes;
+    return [[say.what, say.where][answers] ?? say.yes];
   }
 
   #finish() {
@@ -511,12 +519,25 @@ class Phone {
       const text = this.#locale.phrases.stopped.replace("{number}", this.#locale.spokenNumbers[112]);
       heard.push({ who: "agent", text });
     }
+    for (const { id, kind, state, text } of this.#call.approvals) {
+      if (kind !== "sms" || state !== "sent" || this.#texts.has(id)) continue;
+      this.#texts.set(id, { after: heard.length, text });
+    }
+    for (const { after, text } of [...this.#texts.values()].reverse()) {
+      heard.splice(after, 0, { who: "sms", text });
+    }
     $("transcript").replaceChildren(
       ...heard.map(({ who, text }) => {
         const item = document.createElement("li");
         item.className = who;
         item.lang = this.#language;
-        item.textContent = text;
+        if (who === "sms") {
+          const title = document.createElement("strong");
+          title.lang = "en";
+          title.textContent = "Text message, only shown here";
+          item.append(title);
+        }
+        item.append(text);
         return item;
       }),
     );
@@ -530,7 +551,16 @@ class Phone {
           return item;
         }),
     );
-    $("hint").textContent = this.#isLive ? (this.#nextSample() ?? "") : "";
+    $("hints").replaceChildren(
+      ...(this.#isLive ? this.#nextSamples() : []).map((text) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.lang = this.#language;
+        button.textContent = text;
+        button.addEventListener("click", () => this.say(text));
+        return button;
+      }),
+    );
     this.#showRequest();
     this.#showTime();
     if (view.state === "stopped") $("state").textContent = "Stopped by a person";
@@ -569,8 +599,8 @@ let phone;
 function showChoice() {
   const isDuty = chosen("role") === "duty";
   $("begin").textContent = isDuty ? "Start my shift" : "Call me";
-  $("ring-who").textContent = isDuty ? "A caller" : "SafeLine";
-  $("ring-what").textContent = isDuty ? "is calling SafeLine" : "is calling you";
+  $("ring-who").textContent = isDuty ? "A caller" : "TwoYes";
+  $("ring-what").textContent = isDuty ? "is calling TwoYes" : "is calling you";
   $("answer").textContent = isDuty ? "Take the call" : "Answer";
 }
 
@@ -597,7 +627,6 @@ $("form").addEventListener("submit", (event) => {
   event.preventDefault();
   phone.say($("text").value);
 });
-$("hint").addEventListener("click", () => phone.say($("hint").textContent));
 $("mic").addEventListener("click", () => phone.toggleMicrophone());
 $("mute").addEventListener("click", () => phone.toggleMute());
 $("person").addEventListener("click", () => phone.askForPerson());

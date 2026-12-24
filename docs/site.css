@@ -399,6 +399,18 @@ fieldset input:focus-visible + span {
   font-size: 0.9rem;
 }
 
+#transcript .sms {
+  align-self: center;
+  width: 88%;
+  border: 1px solid var(--lamp);
+}
+
+#transcript .sms strong {
+  display: block;
+  color: var(--lamp);
+  font-size: 0.9rem;
+}
+
 #controls {
   display: grid;
   gap: 0.5rem;
@@ -409,12 +421,18 @@ fieldset input:focus-visible + span {
 }
 
 #note:empty,
-#hint:empty {
+#hints:empty {
   display: none;
 }
 
-#hint {
-  justify-self: end;
+#hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+#hints button {
   min-height: 0;
   padding: 0.4rem 0.8rem;
   border-style: dashed;
