@@ -16,6 +16,7 @@
     "112": "1 1 2",
     "999": "9 9 9"
   },
+  "style": "Use the polite form \"dumneavoastră\". Avoid adjectives and participles that show the gender of the caller or of you.",
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Bună ziua, aici SafeLine, o linie telefonică automată pentru cei care lucrează în străinătate.",
@@ -47,6 +48,7 @@
     "stopped": "O persoană a oprit acest apel. Dacă sunteți în pericol, sunați la {number}.",
     "technical": "Ne pare rău, avem o problemă tehnică. Dacă sunteți în pericol, sunați la {number}. Altfel, sunați din nou peste câteva minute.",
     "sayAgain": "Îmi pare rău, nu am înțeles. Puteți repeta?",
+    "oneMoment": "Bine, un moment.",
     "anythingElse": "Mai este ceva?",
     "goodbye": "Vă mulțumim pentru apel. Toate cele bune, la revedere."
   },

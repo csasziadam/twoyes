@@ -70,9 +70,10 @@ behind a tunnel.
 
 ## Languages
 
-Each language is one file in [`locales/`](locales): fixed sentences, voice, word lists. English and
-Polish are switched on. Romanian, Hungarian and Dutch are ready to be switched on with
-`ENABLED_LANGUAGES`. A native speaker still has to check every file (`nativeReviewed`).
+Each language is one file in [`locales/`](locales): fixed sentences, voice, word lists, and how to
+address the caller. English and Polish are switched on. Romanian, Hungarian and Dutch are ready to
+be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check every file
+(`nativeReviewed`).
 
 By default the caller picks a language, because each language then gets a speech model that knows it.
 `LANGUAGE_MODE=detect` uses Deepgram Flux to recognise the language instead. Polish, Romanian and

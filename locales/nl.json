@@ -15,6 +15,7 @@
     "112": "1 1 2",
     "999": "9 9 9"
   },
+  "style": "Use the polite form \"u\", never \"je\" or \"jij\".",
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Hallo, dit is SafeLine, een digitale assistent voor mensen die in het buitenland werken.",
@@ -46,6 +47,7 @@
     "stopped": "Een medewerker heeft dit gesprek gestopt. Bent u in gevaar, bel dan {number}.",
     "technical": "Sorry, we hebben een technisch probleem. Bent u in gevaar, bel dan {number}. Bel anders over een paar minuten opnieuw.",
     "sayAgain": "Sorry, dat heb ik niet verstaan. Kunt u het herhalen?",
+    "oneMoment": "Goed, een moment.",
     "anythingElse": "Kan ik nog iets voor u doen?",
     "goodbye": "Bedankt voor uw telefoontje. Het beste, en tot ziens."
   },

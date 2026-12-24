@@ -135,6 +135,25 @@ test("the model is told what was really sent, and what was not", async () => {
   c.line.close();
 });
 
+test("the model is told how to address the caller in the language of the call", async () => {
+  const c = call([["Dobrze."]]);
+  c.press("2");
+  await c.says("Nie ma ogrzewania.", "pl-PL");
+  assert.match(c.llm.requests[0]?.system ?? "", /Speak Polish\. Never say "pan"/);
+  c.line.close();
+});
+
+test("the caller hears something while the report is being saved", async () => {
+  const start: LlmEvent = { type: "tool-start", name: "save_report" };
+  const c = call([[start, 30, SAVE], ["What now?"]]);
+  await c.says("Yes, that is right.");
+  assert.equal(c.speech(), "Okay, one moment.");
+  await sleep(50);
+  assert.equal(c.speech(), "Okay, one moment. What now?");
+  assert.equal(c.session.view.latencies.length, 1);
+  c.line.close();
+});
+
 test("a report is saved only after the caller confirmed it", async () => {
   const hasty = tool("save_report", { category: "pay", summary: "Not paid." });
   const c = call([[hasty], ["Is that right?"], [SEND], ["I need to save it first."]]);

@@ -366,7 +366,16 @@ export class CallSession {
             calls.push(event.call);
             continue;
           }
-          let token = forSpeech(event.text);
+          let text: string;
+          if (event.type === "text") {
+            text = event.text;
+          } else if (event.name === "save_report" && !turn.unsaved) {
+            // Saving takes the model a few seconds. Do not leave the caller in silence.
+            text = phrase(this.#locale, "oneMoment", this.emergencyNumber);
+          } else {
+            continue;
+          }
+          let token = forSpeech(text);
           if (!token) continue;
           if (turn.spoken && !turn.unsaved) token = ` ${token}`;
           if (!measured) {

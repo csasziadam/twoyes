@@ -15,6 +15,7 @@
     "112": "1 1 2",
     "999": "9 9 9"
   },
+  "style": "Use the polite form with \"ön\" and third-person verbs.",
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Jó napot, ez a SafeLine, automata telefonvonal külföldön dolgozóknak.",
@@ -46,6 +47,7 @@
     "stopped": "Ezt a hívást egy ember leállította. Ha veszélyben van, hívja ezt a számot: {number}.",
     "technical": "Elnézést, technikai hiba van. Ha veszélyben van, hívja ezt a számot: {number}. Más ügyben kérem, hívjon újra néhány perc múlva.",
     "sayAgain": "Elnézést, ezt nem értettem. Megismételné?",
+    "oneMoment": "Rendben, egy pillanat.",
     "anythingElse": "Segíthetek még valamiben?",
     "goodbye": "Köszönjük a hívást. Minden jót, viszonthallásra."
   },

@@ -13,6 +13,7 @@
     "112": "1 1 2",
     "999": "9 9 9"
   },
+  "style": "Use simple words. Many callers are not native speakers.",
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Hello, this is SafeLine, an automated assistant for people working abroad.",
@@ -44,6 +45,7 @@
     "stopped": "A person has stopped this call. If you are in danger, call {number}.",
     "technical": "Sorry, we have a technical problem. If you are in danger, call {number}. Otherwise, please call again in a few minutes.",
     "sayAgain": "Sorry, I didn't get that. Could you say it again?",
+    "oneMoment": "Okay, one moment.",
     "anythingElse": "Is there anything else?",
     "goodbye": "Thank you for calling. Take care, and goodbye."
   },

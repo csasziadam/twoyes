@@ -16,6 +16,7 @@
     "112": "112",
     "999": "9 9 9"
   },
+  "style": "Never say \"pan\", \"pani\" or \"pan/pani\". Ask in neutral forms, for example \"Gdzie to jest?\", \"Proszę powiedzieć\" or \"Czy to się zgadza?\". Speak about yourself in impersonal forms, \"zapisane\" and never \"zapisałem\" or \"zapisałam\".",
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Dzień dobry, tu SafeLine, automatyczna infolinia dla osób pracujących za granicą.",
@@ -47,6 +48,7 @@
     "stopped": "Rozmowa została zatrzymana przez człowieka. W razie niebezpieczeństwa proszę dzwonić pod {number}.",
     "technical": "Przepraszamy, mamy problem techniczny. W razie niebezpieczeństwa proszę dzwonić pod {number}. W innej sprawie proszę zadzwonić za kilka minut.",
     "sayAgain": "Przepraszam, nie udało się tego usłyszeć. Proszę powtórzyć.",
+    "oneMoment": "Dobrze, chwileczkę.",
     "anythingElse": "Czy mogę jeszcze w czymś pomóc?",
     "goodbye": "Dziękuję za telefon. Wszystkiego dobrego, do widzenia."
   },

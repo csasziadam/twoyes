@@ -32,7 +32,11 @@ export interface LlmRequest {
   language: string;
 }
 
-export type LlmEvent = { type: "text"; text: string } | { type: "tool"; call: ToolCall };
+export type LlmEvent =
+  | { type: "text"; text: string }
+  /** A tool call has begun. Writing its input can take the model a second or two. */
+  | { type: "tool-start"; name: string }
+  | { type: "tool"; call: ToolCall };
 
 export interface LlmClient {
   readonly name: string;

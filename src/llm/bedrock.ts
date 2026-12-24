@@ -4,6 +4,7 @@ import {
   type ContentBlock,
   ConverseStreamCommand,
   type ConverseStreamCommandInput,
+  type ConverseStreamOutput,
   type Message as BedrockMessage,
 } from "@aws-sdk/client-bedrock-runtime";
 import type { Config } from "../config.ts";
@@ -72,6 +73,38 @@ export function toBedrockInput(
   };
 }
 
+export async function* readEvents(
+  stream: AsyncIterable<ConverseStreamOutput>,
+): AsyncIterable<LlmEvent> {
+  let tool: { id: string; name: string; json: string } | undefined;
+  for await (const event of stream) {
+    const start = event.contentBlockStart?.start?.toolUse;
+    const delta = event.contentBlockDelta?.delta;
+    if (start) {
+      tool = { id: start.toolUseId ?? "", name: start.name ?? "", json: "" };
+      yield { type: "tool-start", name: tool.name };
+    } else if (delta?.text) {
+      yield { type: "text", text: delta.text };
+    } else if (delta?.toolUse && tool) {
+      tool.json += delta.toolUse.input ?? "";
+    } else if (event.contentBlockStop && tool) {
+      // Broken JSON throws here, and the caller is asked to repeat. A half-read tool call
+      // must never run.
+      const { id, name, json } = tool;
+      tool = undefined;
+      yield { type: "tool", call: { id, name, input: JSON.parse(json || "{}") } };
+    } else {
+      const problem =
+        event.internalServerException ??
+        event.modelStreamErrorException ??
+        event.serviceUnavailableException ??
+        event.throttlingException ??
+        event.validationException;
+      if (problem) throw problem;
+    }
+  }
+}
+
 export class BedrockClient implements LlmClient {
   readonly name: string;
   readonly #client: BedrockRuntimeClient;
@@ -94,31 +127,6 @@ export class BedrockClient implements LlmClient {
     });
     if (!stream) throw new Error("Bedrock returned no stream");
 
-    let tool: { id: string; name: string; json: string } | undefined;
-    for await (const event of stream) {
-      const start = event.contentBlockStart?.start?.toolUse;
-      const delta = event.contentBlockDelta?.delta;
-      if (start) {
-        tool = { id: start.toolUseId ?? "", name: start.name ?? "", json: "" };
-      } else if (delta?.text) {
-        yield { type: "text", text: delta.text };
-      } else if (delta?.toolUse && tool) {
-        tool.json += delta.toolUse.input ?? "";
-      } else if (event.contentBlockStop && tool) {
-        // Broken JSON throws here, and the caller is asked to repeat. A half-read tool call
-        // must never run.
-        const { id, name, json } = tool;
-        tool = undefined;
-        yield { type: "tool", call: { id, name, input: JSON.parse(json || "{}") } };
-      } else {
-        const problem =
-          event.internalServerException ??
-          event.modelStreamErrorException ??
-          event.serviceUnavailableException ??
-          event.throttlingException ??
-          event.validationException;
-        if (problem) throw problem;
-      }
-    }
+    yield* readEvents(stream);
   }
 }

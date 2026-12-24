@@ -33,6 +33,7 @@ export const PHRASE_KEYS = [
   "stopped",
   "technical",
   "sayAgain",
+  "oneMoment",
   "anythingElse",
   "goodbye",
 ] as const;
@@ -61,6 +62,8 @@ export interface Locale {
   speechModel: string;
   /** How to write each emergency number so that the voice reads it naturally. */
   spokenNumbers: Record<EmergencyNumber, string>;
+  /** How the language model should address the caller in this language. */
+  style: string;
   /** Has a native speaker checked the fixed sentences? */
   nativeReviewed: boolean;
   phrases: Record<PhraseKey, string>;
@@ -109,10 +112,21 @@ export function phrase(locale: Locale, key: PhraseKey, number: EmergencyNumber):
   return fill(locale.phrases[key], { number: locale.spokenNumbers[number], digit: locale.digit });
 }
 
+const TEXT_FIELDS = [
+  "id",
+  "code",
+  "name",
+  "digit",
+  "voice",
+  "sayVoice",
+  "speechModel",
+  "style",
+] as const;
+
 export function validateLocale(raw: unknown, source: string): Locale {
   const locale = raw as Locale;
   const problems: string[] = [];
-  for (const key of ["id", "code", "name", "digit", "voice", "sayVoice", "speechModel"] as const) {
+  for (const key of TEXT_FIELDS) {
     if (typeof locale[key] !== "string" || locale[key] === "") problems.push(key);
   }
   for (const key of ["spokenNames", "yes", "no", "hedge", "emergency", "human"] as const) {
