@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>SafeLine test page</title>
+    <link rel="stylesheet" href="/try/duty.css" />
+    <script type="module" src="/try/try.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>SafeLine <span>test page</span></h1>
+      <p id="mode">You are the person on duty for your own test calls.</p>
+      <label>
+        On duty
+        <input id="name" autocomplete="off" maxlength="60" placeholder="Your name" />
+      </label>
+    </header>
+
+    <p id="offline" class="notice" role="alert" hidden>
+      Not connected to the line. STOP does not work until this message disappears.
+    </p>
+    <p id="error" class="notice" role="alert" hidden></p>
+    <p id="closed" class="notice" role="status" hidden></p>
+
+    <form id="sign-in" class="panel" hidden>
+      <h2>Enter the access code you were given</h2>
+      <input id="access-code" autocomplete="off" aria-label="Access code" required />
+      <button id="open" class="approve" type="submit">Open the test page</button>
+    </form>
+
+    <div id="visit" hidden>
+      <section class="panel" aria-label="How to try it">
+        <h2>Try it with your own phone</h2>
+        <ol class="steps">
+          <li>Call <strong id="phone"></strong>.</li>
+          <li>
+            Press <strong>*</strong> and then <strong id="phone-code"></strong> on the keypad. Your
+            call appears below, for you only.
+          </li>
+          <li>
+            Talk like someone with a problem at work, for example unpaid wages. Ask to send the
+            report to the labour inspectorate.
+          </li>
+          <li>
+            Approve or reject the report here. In another call, press STOP while SafeLine is
+            speaking.
+          </li>
+        </ol>
+        <p>
+          Nothing is really sent from a test call. Do not give real names. In a real emergency, call
+          112 or your local emergency number instead.
+        </p>
+      </section>
+
+      <main>
+        <section aria-label="Your calls">
+          <div id="calls"></div>
+          <p id="empty">No call of yours yet. It appears here when you have pressed the code.</p>
+        </section>
+        <aside aria-label="Decision log">
+          <h2>Decision log of your calls</h2>
+          <ol id="log"></ol>
+        </aside>
+      </main>
+    </div>
+
+    <!-- cards -->
+  </body>
+</html>

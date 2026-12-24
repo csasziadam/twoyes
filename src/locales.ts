@@ -31,9 +31,13 @@ export const PHRASE_KEYS = [
   "silence",
   "silenceEnd",
   "stopped",
+  "lineFull",
+  "timeUp",
   "technical",
   "sayAgain",
   "oneMoment",
+  "testCall",
+  "wrongCode",
   "anythingElse",
   "goodbye",
 ] as const;

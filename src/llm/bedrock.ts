@@ -7,7 +7,6 @@ import {
   type ConverseStreamOutput,
   type Message as BedrockMessage,
 } from "@aws-sdk/client-bedrock-runtime";
-import type { Config } from "../config.ts";
 import type { LlmClient, LlmEvent, LlmRequest, Message } from "./types.ts";
 
 /** Spoken answers are short. A long one is a mistake, and the caller would have to sit through it. */
@@ -111,13 +110,13 @@ export class BedrockClient implements LlmClient {
   readonly #modelId: string;
   readonly #modelFields: Record<string, unknown>;
 
-  constructor(config: Config["bedrock"]) {
-    if (!config.modelId) throw new Error("BEDROCK_MODEL_ID is not set");
-    this.name = `Bedrock ${config.modelId}`;
-    this.#modelId = config.modelId;
-    this.#modelFields = config.modelFields;
+  constructor(region: string, modelId: string | undefined, modelFields: Record<string, unknown>) {
+    if (!modelId) throw new Error("BEDROCK_MODEL_ID is not set");
+    this.name = `Bedrock ${modelId}`;
+    this.#modelId = modelId;
+    this.#modelFields = modelFields;
     // Credentials come from the standard AWS chain: environment, profile, or role.
-    this.#client = new BedrockRuntimeClient({ region: config.region });
+    this.#client = new BedrockRuntimeClient({ region });
   }
 
   async *stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent> {

@@ -142,3 +142,107 @@ test("a call that was stopped cannot come back", async () => {
     await app.close();
   }
 });
+
+const CODE = "a-long-access-code";
+
+test("the test page does not exist unless it has a code", async () => {
+  const app = await start();
+  try {
+    assert.equal(await get(`${app.localUrl}/try`, {}), 404);
+    assert.equal(await get(`${app.localUrl}/try/api/state`, {}), 404);
+  } finally {
+    await app.close();
+  }
+});
+
+test("the test page needs the code, and only its own page may use it", async () => {
+  const app = await start({ ...LIVE, TEST_PAGE_CODE: CODE });
+  try {
+    const signIn = (code: string, headers: Record<string, string>) =>
+      fetch(`${app.localUrl}/try/api/sign-in`, {
+        method: "POST",
+        body: JSON.stringify({ code }),
+        headers,
+      });
+    const ours = { origin: PUBLIC_URL, "x-safeline-duty": "1" };
+    assert.equal(await get(`${app.localUrl}/try`, {}), 200);
+    assert.equal(await get(`${app.localUrl}/trying`, {}), 404);
+    assert.equal(await get(`${app.localUrl}/try/duty.js`, {}), 401);
+    assert.equal(await get(`${app.localUrl}/try/api/state`, {}), 401);
+    assert.equal(await get(`${app.localUrl}/try/api/events`, { cookie: "safeline_visitor=x" }), 401);
+    assert.equal((await signIn("not-the-right-code", ours)).status, 403);
+    assert.equal((await signIn(CODE, { ...ours, origin: "https://evil.example.com" })).status, 403);
+    assert.equal((await signIn(CODE, { "x-safeline-duty": "1" })).status, 403);
+
+    const response = await signIn(CODE, ours);
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get("set-cookie") ?? "";
+    for (const part of [/HttpOnly/, /Secure/, /SameSite=Strict/, /Path=\/try/]) assert.match(cookie, part);
+    const stop = (path: string, headers: Record<string, string>) =>
+      fetch(app.localUrl + path, { method: "POST", body: "{}", headers }).then((r) => r.status);
+    assert.equal(await stop("/try/api/calls/CA1/stop", ours), 401, "a stranger");
+    const signedIn = { ...ours, cookie: cookie.split(";")[0]! };
+    assert.equal(await stop("/try/api/calls/CA1/stop", signedIn), 404, "no such call");
+    assert.equal(await stop("/api/calls/CA1/stop", signedIn), 404, "the duty console stays private");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a visitor sees and stops only their own call", async () => {
+  const app = await start({ TEST_PAGE_CODE: CODE });
+  try {
+    const kim = await FakeOfficer.visitor(app.localUrl, CODE, "Kim");
+    const theirs = await FakePhone.dial(app.localUrl);
+    const mine = await FakePhone.dial(app.localUrl);
+    mine.press(`*${kim.phoneCode}`);
+    await mine.hears(/now a test call/);
+    theirs.say("My shifts change every day.");
+    await theirs.hears(/Where is this/);
+
+    const state = await kim.page.state();
+    assert.deepEqual(state.calls.map((c) => c.callSid), [mine.callSid]);
+    assert.ok(state.log.length > 0 && state.log.every((e) => e.call === mine.callSid));
+    assert.doesNotMatch(JSON.stringify(state), /shifts change/);
+    assert.equal(await kim.page.stop(theirs.callSid), 404);
+    assert.equal(await kim.page.stop(mine.callSid), 200);
+    assert.match(await mine.ends(), /has stopped this call/);
+    const stopped = app.line.log.recent.find((e) => e.type === "call.stopped");
+    assert.equal(stopped?.by, "Kim (test page)");
+    assert.equal(app.line.call(theirs.callSid)?.view.state, "live");
+  } finally {
+    await app.close();
+  }
+});
+
+test("a caller over the limit hears the emergency number instead of a dead line", async () => {
+  const app = await start({ ...LIVE, MAX_CALLS_PER_NUMBER: "1" });
+  try {
+    const dial = (from: string, to?: string) =>
+      FakePhone.dial(PUBLIC_URL, { sign, localUrl: app.localUrl, from, ...(to ? { to } : {}) });
+    const first = await dial("+310000678");
+    first.hangUp();
+    await first.ends();
+    const again = await dial("+310000678", "+442079460000");
+    assert.match(again.finalTwiml ?? "", /call 9 9 9\..*dzwonić pod 9 9 9\..*<Hangup\/>/);
+    assert.doesNotMatch(again.finalTwiml ?? "", /<Connect|<Reject/);
+    const other = await dial("+310000567");
+    await other.hears(/automated assistant/);
+  } finally {
+    await app.close();
+  }
+});
+
+test("if usage cannot be saved, no call is taken", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const app = await start();
+  try {
+    t.mock.method(app.line.limits, "admit", () => {
+      throw new Error("disk full");
+    });
+    const phone = await FakePhone.dial(app.localUrl);
+    assert.match(phone.finalTwiml ?? "", /can't take your call.*<Hangup\/>/);
+  } finally {
+    await app.close();
+  }
+});

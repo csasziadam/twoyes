@@ -358,3 +358,69 @@ test("the log never holds what the caller said, their name or their number", asy
   assert.doesNotMatch(log, /Jo Example|not pay|three weeks|0000678/);
   c.line.close();
 });
+
+const CODE = "a-long-access-code";
+
+test("a call that takes too long ends with the emergency number", async () => {
+  const c = call([["Where is it?", 200, "late"]], { MAX_CALL_MS: "30", HARD_STOP_MS: "10" });
+  await c.says("My room is cold.");
+  await sleep(40);
+  assert.match(c.speech(), /time limit.*call 1 1 2/);
+  assert.doesNotMatch(c.speech(), /late/);
+  await sleep(560);
+  assert.equal(c.session.view.state, "ended");
+  assert.deepEqual(c.cut, ["CA1"], "if Twilio does not close the line, we do");
+  assert.ok(c.log().includes("call.time_limit"));
+  c.line.close();
+});
+
+test("someone in danger gets more time", async () => {
+  const c = call([], { MAX_CALL_MS: "30", MAX_EMERGENCY_CALL_MS: "120" });
+  await c.says("There is a fire!");
+  await sleep(50);
+  assert.doesNotMatch(c.speech(), /time limit/);
+  await sleep(80);
+  assert.match(c.speech(), /time limit.*call 1 1 2/);
+  c.line.close();
+});
+
+test("a phone code gives the call to that visitor", async () => {
+  const c = call([], { TEST_PAGE_CODE: CODE });
+  const visitor = c.line.visitors!.signIn(CODE)!;
+  for (const key of `*${visitor.phoneCode}`) c.press(key);
+  assert.match(c.speech(), /now a test call/);
+  assert.equal(c.session.view.isTest, true);
+  assert.deepEqual([...visitor.calls], ["CA1"]);
+  assert.equal(c.session.view.wantsPerson, false, "a 0 in the code does not ask for a person");
+  c.press("0");
+  assert.equal(c.session.view.wantsPerson, true, "after the code, keys mean the usual again");
+  c.line.close();
+});
+
+test("wrong phone codes are refused, and after three tries ignored", async () => {
+  const c = call([], { TEST_PAGE_CODE: CODE });
+  const { phoneCode, calls } = c.line.visitors!.signIn(CODE)!;
+  const wrong = phoneCode === "000000" ? "111111" : "000000";
+  for (let i = 0; i < 3; i++) for (const key of `*${wrong}`) c.press(key);
+  assert.equal(c.speech().match(/don't know that code/g)?.length, 3);
+  for (const key of `*${phoneCode}`) c.press(key);
+  assert.equal(c.session.view.isTest, false);
+  assert.equal(calls.size, 0);
+  c.line.close();
+});
+
+test("without a test page, a star does nothing", async () => {
+  const c = call();
+  for (const key of "*0") c.press(key);
+  assert.equal(c.session.view.wantsPerson, true);
+  c.line.close();
+});
+
+test("a yes that was pressed inside a phone code is not a yes to sending", async () => {
+  const c = call([[SAVE], ["Saved."], [SEND]], { TEST_PAGE_CODE: CODE });
+  await c.says("Yes, that is right.");
+  await c.says("Send it to the inspectorate.");
+  for (const key of "*111") c.press(key);
+  assert.equal(c.approval()?.state, "awaiting_caller");
+  c.line.close();
+});

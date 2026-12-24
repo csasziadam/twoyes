@@ -43,9 +43,13 @@
     "silence": "Are you still there?",
     "silenceEnd": "I can't hear you, so I'll hang up now. If you are in danger, call {number}. You can call back at any time.",
     "stopped": "A person has stopped this call. If you are in danger, call {number}.",
+    "lineFull": "This line can't take your call right now. If you are in danger, call {number}. Otherwise, please try again later.",
+    "timeUp": "We've reached the time limit for one call, so I'll hang up now. If you are in danger, call {number}. You can call back at any time.",
     "technical": "Sorry, we have a technical problem. If you are in danger, call {number}. Otherwise, please call again in a few minutes.",
     "sayAgain": "Sorry, I didn't get that. Could you say it again?",
     "oneMoment": "Okay, one moment.",
+    "testCall": "This is now a test call, and you are on duty yourself. On your page you can approve, reject or stop. Nothing will really be sent. Please go on.",
+    "wrongCode": "I don't know that code. To try again, press star and the six digits on your page.",
     "anythingElse": "Is there anything else?",
     "goodbye": "Thank you for calling. Take care, and goodbye."
   },

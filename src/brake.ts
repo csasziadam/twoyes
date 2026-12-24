@@ -48,7 +48,8 @@ export class BrakeError extends Error {}
 
 export interface BrakeOptions {
   log: DecisionLog;
-  deliver: (approval: Approval) => Promise<void>;
+  /** Anything it returns goes into the log with the message. */
+  deliver: (approval: Approval) => Promise<Record<string, unknown> | void>;
   timeoutMs: number;
   onChange: (approval: Approval) => void;
 }
@@ -117,16 +118,17 @@ export class Brake {
 
     // Leaving "awaiting_duty" before anything asynchronous makes a second click harmless.
     approval.state = "approved";
+    let details: Record<string, unknown> | void;
     try {
       this.#record("approval.approved", approval, { by: name });
-      await this.#options.deliver(approval);
+      details = await this.#options.deliver(approval);
     } catch (error) {
       this.#move(approval, "failed");
       this.#record("approval.failed", approval, { error: String(error) });
       return approval;
     }
     this.#move(approval, "sent");
-    this.#record("approval.sent", approval);
+    this.#record("approval.sent", approval, details ?? {});
     return approval;
   }
 

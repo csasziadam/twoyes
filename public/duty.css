@@ -94,6 +94,7 @@ main {
 }
 
 .call,
+.panel,
 aside {
   background: var(--card);
   border: 1px solid var(--line);
@@ -103,6 +104,45 @@ aside {
 .call {
   margin-bottom: 1.25rem;
   overflow: clip;
+}
+
+.panel {
+  width: min(79.5rem, 100% - 2.5rem);
+  margin: 1.25rem auto 0;
+  padding: 1.25rem;
+}
+
+form.panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: 34rem;
+}
+
+form.panel h2 {
+  flex-basis: 100%;
+}
+
+form.panel input {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+}
+
+.steps {
+  margin: 0.6rem 0;
+  padding-left: 1.4rem;
+  list-style: decimal;
+}
+
+.steps li {
+  padding: 0.2rem 0;
+}
+
+#phone-code {
+  font: 700 1.25rem/1 ui-monospace, monospace;
+  letter-spacing: 0.12em;
 }
 
 /* STOP stays in sight however far the page is scrolled. */

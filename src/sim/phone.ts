@@ -47,7 +47,8 @@ export class FakePhone {
 
   readonly #publicUrl: string;
   readonly #options: PhoneOptions;
-  #socket!: WebSocket;
+  /** Missing if the line did not take the call. */
+  #socket: WebSocket | undefined;
   #actionUrl = "";
   #sentence = "";
   #read = 0;
@@ -69,9 +70,10 @@ export class FakePhone {
     this.#send({ type: "prompt", voicePrompt: text, lang, last: true });
   }
 
-  press(digit: string): void {
-    this.#add({ who: "caller", text: `[key ${digit}]`, lang: "", interruptible: true });
-    this.#send({ type: "dtmf", digit });
+  /** One key, or several one after another. */
+  press(keys: string): void {
+    this.#add({ who: "caller", text: `[key ${keys}]`, lang: "", interruptible: true });
+    for (const digit of keys) this.#send({ type: "dtmf", digit });
   }
 
   /** The caller talks over the agent. Twilio stops the voice and tells us what was heard. */
@@ -85,7 +87,7 @@ export class FakePhone {
   }
 
   hangUp(): void {
-    this.#socket.close(1000);
+    this.#socket?.close(1000);
   }
 
   /** Waits for a sentence that matches. Sentences before the last match are not looked at again. */
@@ -146,6 +148,10 @@ export class FakePhone {
   }
 
   async #connect(twiml: string): Promise<void> {
+    if (!twiml.includes("<ConversationRelay")) {
+      this.#afterCall(twiml);
+      return;
+    }
     const attribute = (name: string) =>
       twiml.match(new RegExp(` ${name}="([^"]*)"`))?.[1]?.replaceAll("&amp;", "&") ?? "";
     this.#actionUrl = attribute("action");
@@ -153,12 +159,13 @@ export class FakePhone {
     const url = attribute("url");
     const { localUrl } = this.#options;
     const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
-    this.#socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
-    this.#socket.on("message", (data) => this.#receive(data.toString()));
-    this.#socket.on("close", () => void this.#afterSession());
+    const socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
+    this.#socket = socket;
+    socket.on("message", (data) => this.#receive(data.toString()));
+    socket.on("close", () => void this.#afterSession());
     await new Promise<void>((resolve, reject) => {
-      this.#socket.once("open", resolve);
-      this.#socket.once("error", reject);
+      socket.once("open", resolve);
+      socket.once("error", reject);
     });
     this.#send({
       type: "setup",
@@ -191,21 +198,28 @@ export class FakePhone {
     } else if (message.type === "end") {
       this.#handoffData = message.handoffData;
       this.#cutOff(this.#sentence);
-      this.#socket.close(1000);
+      this.#socket?.close(1000);
     }
   }
 
   async #afterSession(): Promise<void> {
     try {
-      this.finalTwiml = await this.#post(this.#actionUrl, {
+      const twiml = await this.#post(this.#actionUrl, {
         SessionStatus: this.#handoffData === undefined ? "completed" : "ended",
         ...(this.#handoffData === undefined ? {} : { HandoffData: this.#handoffData }),
       });
+      this.#afterCall(twiml);
     } catch (error) {
       this.finalTwiml = String(error);
     }
-    const said = this.finalTwiml.match(/<Say[^>]*>([^<]*)</)?.[1];
-    if (said) this.#add({ who: "twilio", text: said, lang: "", interruptible: false });
+  }
+
+  /** Twilio itself speaks the last sentences. */
+  #afterCall(twiml: string): void {
+    for (const [, lang = "", text = ""] of twiml.matchAll(/<Say language="([^"]*)"[^>]*>([^<]*)</g)) {
+      this.#add({ who: "twilio", text, lang, interruptible: false });
+    }
+    this.finalTwiml = twiml;
   }
 
   #cutOff(heard: string): void {
@@ -220,6 +234,6 @@ export class FakePhone {
   }
 
   #send(message: Record<string, unknown>): void {
-    this.#socket.send(JSON.stringify(message));
+    this.#socket?.send(JSON.stringify(message));
   }
 }

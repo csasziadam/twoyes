@@ -1,4 +1,5 @@
 /** All settings come from the environment. See .env.example for what each one does. */
+import type { LimitSettings } from "./limits.ts";
 
 export type Env = Record<string, string | undefined>;
 
@@ -11,6 +12,10 @@ export interface Timings {
   holdReminderMs: number;
   /** After STOP: how long to wait for Twilio to end the session before cutting the call. */
   hardStopMs: number;
+  /** After this a call ends with a last sentence. */
+  maxCallMs: number;
+  /** The same for a call in which somebody is in danger. */
+  maxEmergencyCallMs: number;
   /** Speaking pace of the voice. Used to guess when a sentence has been heard. */
   msPerCharacter: number;
 }
@@ -38,13 +43,24 @@ export interface Config {
     modelId: string | undefined;
     /** Passed on to the model as they are, for example to turn thinking off. */
     modelFields: Record<string, unknown>;
+    /** Answers when the first model is slow or fails. */
+    backupModelId: string | undefined;
+    backupModelFields: Record<string, unknown>;
+    /** How long the first model has to begin its answer before the backup takes over. */
+    firstWordMs: number;
   };
+  limits: LimitSettings;
+  /** The page where invited visitors decide on their own test calls. Off without a code. */
+  testPage: { accessCode: string | undefined; phoneNumber: string | undefined };
   dataDir: string;
   timings: Timings;
 }
 
 /** Languages Deepgram Flux v1.0 understands. Version 1.5 adds Polish, Romanian and Hungarian. */
 const FLUX_V1_LANGUAGES = ["en", "es", "fr", "de", "hi", "ru", "pt", "ja", "it", "nl"];
+
+/** The test page is public, so its code has to be too long to guess. */
+const MIN_ACCESS_CODE = 12;
 
 function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], fallback: T): T {
   const value = env[key] || fallback;
@@ -74,6 +90,8 @@ function jsonObject(env: Env, key: string): Record<string, unknown> {
 export function loadConfig(env: Env): Config {
   const mode = oneOf(env, "MODE", ["local", "live"], "local");
   const port = integer(env, "PORT", 8080);
+  // On this computer calls cost nothing, so there the limits are off unless they are set.
+  const limit = (key: string, live: number) => integer(env, key, mode === "live" ? live : 0);
   const config: Config = {
     mode,
     host: mode === "live" ? env.HOST || "127.0.0.1" : "127.0.0.1",
@@ -97,6 +115,20 @@ export function loadConfig(env: Env): Config {
       region: env.AWS_REGION || "eu-central-1",
       modelId: env.BEDROCK_MODEL_ID || undefined,
       modelFields: jsonObject(env, "BEDROCK_MODEL_FIELDS"),
+      backupModelId: env.BEDROCK_BACKUP_MODEL_ID || undefined,
+      backupModelFields: jsonObject(env, "BEDROCK_BACKUP_MODEL_FIELDS"),
+      firstWordMs: integer(env, "MODEL_FIRST_WORD_MS", 3_000),
+    },
+    limits: {
+      callsAtOnce: limit("MAX_CALLS_AT_ONCE", 3),
+      callsPerNumber: limit("MAX_CALLS_PER_NUMBER", 10),
+      callsPerDay: limit("MAX_CALLS_PER_DAY", 100),
+      minutesPerDay: limit("MAX_MINUTES_PER_DAY", 180),
+      modelRequestsPerDay: limit("MAX_MODEL_REQUESTS_PER_DAY", 1_500),
+    },
+    testPage: {
+      accessCode: env.TEST_PAGE_CODE || undefined,
+      phoneNumber: env.TEST_PAGE_PHONE || undefined,
     },
     dataDir: env.DATA_DIR || "data",
     timings: {
@@ -104,6 +136,8 @@ export function loadConfig(env: Env): Config {
       approvalMs: integer(env, "APPROVAL_MS", 120_000),
       holdReminderMs: integer(env, "HOLD_REMINDER_MS", 20_000),
       hardStopMs: integer(env, "HARD_STOP_MS", 2_500),
+      maxCallMs: integer(env, "MAX_CALL_MS", 600_000),
+      maxEmergencyCallMs: integer(env, "MAX_EMERGENCY_CALL_MS", 1_800_000),
       msPerCharacter: integer(env, "MS_PER_CHARACTER", 65),
     },
   };
@@ -123,6 +157,13 @@ export function checkConfig(config: Config): void {
     if (config.llm === "scripted") {
       throw new Error("MODE=live needs a real language model, set LLM=bedrock");
     }
+    const { limits, timings } = config;
+    if (Object.values(limits).includes(0) || timings.maxCallMs === 0) {
+      throw new Error("MODE=live needs every MAX_... limit to be above zero");
+    }
+  }
+  if ((config.testPage.accessCode?.length ?? MIN_ACCESS_CODE) < MIN_ACCESS_CODE) {
+    throw new Error(`TEST_PAGE_CODE needs at least ${MIN_ACCESS_CODE} characters`);
   }
   if (config.llm === "bedrock" && !config.bedrock.modelId) {
     throw new Error("LLM=bedrock needs BEDROCK_MODEL_ID");

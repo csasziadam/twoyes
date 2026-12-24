@@ -55,6 +55,7 @@ test("a caller who wants a person is connected, and told if nobody answers", () 
   const live = config({ DUTY_PHONE: "+310000000" });
   const twiml = afterTwiml(live, locales, { handoff, emergencyNumber: "112" });
   assert.match(twiml, /<Dial [^>]*timeout="25"[^>]*>\+310000000<\/Dial>/);
+  assert.match(twiml, /<Dial [^>]*timeLimit="600"/);
   assert.match(dialledTwiml(locales, "en", "no-answer", "112"), /Nobody could pick up.*1 1 2/);
   assert.doesNotMatch(dialledTwiml(locales, "en", "completed", "112"), /<Say/);
 });
@@ -89,5 +90,8 @@ test("unsafe or incomplete settings are refused at the start", () => {
   assert.throws(() => config({ ...DETECT, DETECT_SPEECH_MODEL: "flux" }), /understand pl/);
   assert.throws(() => config({ LANGUAGE_MODE: "guess" }), /LANGUAGE_MODE/);
   assert.throws(() => config({ BEDROCK_MODEL_FIELDS: "[1]" }), /JSON object/);
+  assert.throws(() => config({ ...live, MAX_CALLS_PER_DAY: "0" }), /above zero/);
+  assert.throws(() => config({ ...live, MAX_CALL_MS: "0" }), /above zero/);
+  assert.throws(() => config({ TEST_PAGE_CODE: "short" }), /at least 12/);
   assert.equal(config({ HOST: "0.0.0.0" }).host, "127.0.0.1", "local mode stays local");
 });

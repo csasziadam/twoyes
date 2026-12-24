@@ -7,8 +7,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type App, startApp } from "../app.ts";
-import { loadConfig } from "../config.ts";
+import { type Env, loadConfig } from "../config.ts";
+import { FallbackClient } from "../llm/fallback.ts";
 import { ScriptedClient } from "../llm/scripted.ts";
+import type { LlmClient } from "../llm/types.ts";
 import { FakeOfficer } from "./officer.ts";
 import { FakePhone, type PhoneOptions } from "./phone.ts";
 
@@ -21,6 +23,32 @@ interface Scene {
 }
 
 const LABEL = { caller: "Caller  ", agent: "SafeLine", twilio: "Twilio  " };
+
+/** Settings that only some of the calls need. */
+interface Setup {
+  env?: Env;
+  llm?: LlmClient;
+}
+
+const ACCESS_CODE = "simulated-visit";
+
+/** A model that never answers. */
+const stuck: LlmClient = {
+  name: "stuck model",
+  async *stream(_, signal) {
+    await sleep(60_000, undefined, { signal });
+  },
+};
+
+const setups: Record<string, Setup> = {
+  "English: a visitor is on duty for their own test call": {
+    env: { TEST_PAGE_CODE: ACCESS_CODE },
+  },
+  "Polish: the first model hangs, the backup answers": {
+    llm: new FallbackClient(stuck, new ScriptedClient(10), 100),
+  },
+  "All lines are busy": { env: { MAX_CALLS_AT_ONCE: "1" } },
+};
 
 const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
   async "English: unpaid wages, approved by a person"({ officer, dial, check, sentMessages }) {
@@ -135,9 +163,79 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("the call counts as stopped", calls[0]?.state === "stopped");
     check("the log names who did it", log.some((e) => e.type === "call.stopped" && e.by === "Robin"));
   },
+
+  async "English: a visitor is on duty for their own test call"({ app, officer, dial, check, sentMessages }) {
+    const mine = await FakeOfficer.visitor(app.localUrl, ACCESS_CODE, "Kim");
+    const other = await FakeOfficer.visitor(app.localUrl, ACCESS_CODE, "Sam");
+    const phone = await dial();
+    await phone.hears(/po polsku/i);
+    check("before the code, the visitor sees no call", (await mine.page.state()).calls.length === 0);
+    phone.press(`*${mine.phoneCode}`);
+    await phone.hears(/now a test call.*Nothing will really be sent/);
+    phone.say("They haven't paid me for three weeks.");
+    await phone.hears(/Where is this/);
+    phone.say("It's a warehouse in Venlo, the company is called Northfield Packing.");
+    await phone.hears(/right\?/);
+    phone.say("Yes, that's right.");
+    await phone.hears(/saved/);
+    phone.say("Send it to the labour inspectorate, please.");
+    await phone.hears(/Shall I ask them\?/);
+    phone.say("Yes.");
+    await phone.hears(/stay on the line/);
+    const waiting = await mine.page.sees(phone.callSid, "awaiting_duty");
+    const elsewhere = await other.page.state();
+    check("another visitor sees nothing of it", !JSON.stringify(elsewhere).includes(phone.callSid));
+    check("another visitor cannot approve it", (await other.page.decide(waiting.id, true)) === 404);
+    check("another visitor cannot stop it", (await other.page.stop(phone.callSid)) === 404);
+    check("the visitor approves", (await mine.page.decide(waiting.id, true)) === 200);
+    await phone.hears(/said yes/);
+    check("nothing is really sent", sentMessages() === 0);
+    const { log } = await officer.state();
+    check("the log says so", log.some((e) => e.type === "approval.sent" && e.test === true));
+    check("the duty console marks it as a test", (await officer.state()).calls[0]?.isTest === true);
+    check("the visitor presses STOP", (await mine.page.stop(phone.callSid)) === 200);
+    check("the call is stopped", (await phone.ends()).includes("has stopped this call"));
+  },
+
+  async "Polish: the first model hangs, the backup answers"({ dial, check }) {
+    const phone = await dial();
+    phone.press("2");
+    await phone.hears(/Co się stało/);
+    phone.say("W pokoju mieszka nas ośmiu i nie ma ogrzewania.");
+    await phone.hears(/Gdzie to jest/);
+    const before = Date.now();
+    phone.say("To jest w Tilburgu, dom należy do agencji.");
+    await phone.hears(/ogrzewania.*Tilburgu.*zgadza/);
+    check("the next answer does not wait for the first model", Date.now() - before < 1_000);
+    phone.hangUp();
+    await phone.ends();
+  },
+
+  async "All lines are busy"({ officer, dial, check }) {
+    const first = await dial();
+    await first.hears(/automated assistant/);
+    const second = await dial();
+    const twiml = await second.ends();
+    check("the second caller is not connected", !twiml.includes("ConversationRelay"));
+    check("they hear the emergency number", /can't take your call.*call 1 1 2/.test(twiml));
+    check("they hear it in every language", twiml.includes("nie może teraz przyjąć rozmowy"));
+    first.hangUp();
+    await first.ends();
+    const third = await dial();
+    await third.hears(/automated assistant/);
+    check("the place is free again", true);
+    const { log } = await officer.state();
+    check("the log says why", log.some((e) => e.type === "call.refused" && e.limit === "callsAtOnce"));
+    third.hangUp();
+    await third.ends();
+  },
 };
 
-async function play(name: string, run: (scene: Scene) => Promise<void>): Promise<boolean> {
+async function play(
+  name: string,
+  run: (scene: Scene) => Promise<void>,
+  { env, llm = new ScriptedClient(10) }: Setup = {},
+): Promise<boolean> {
   const dataDir = mkdtempSync(join(tmpdir(), "safeline-"));
   const config = loadConfig({
     DATA_DIR: dataDir,
@@ -145,8 +243,9 @@ async function play(name: string, run: (scene: Scene) => Promise<void>): Promise
     PORT: "0",
     DUTY_PORT: "0",
     MS_PER_CHARACTER: "1",
+    ...env,
   });
-  const app = await startApp(config, { llm: new ScriptedClient(10) });
+  const app = await startApp(config, { llm });
   const output: string[] = [];
   const phones: FakePhone[] = [];
   let ok = true;
@@ -181,7 +280,7 @@ async function play(name: string, run: (scene: Scene) => Promise<void>): Promise
   return ok;
 }
 
-const results = await Promise.all(Object.entries(scenarios).map(([name, run]) => play(name, run)));
+const results = await Promise.all(Object.entries(scenarios).map(([name, run]) => play(name, run, setups[name])));
 const failed = results.filter((ok) => !ok).length;
 console.log(`\n${results.length - failed} of ${results.length} calls went as they should.`);
 process.exitCode = failed > 0 ? 1 : 0;

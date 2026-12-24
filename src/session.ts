@@ -20,7 +20,9 @@ import type { DecisionLog } from "./log.ts";
 import { systemPrompt, TOOLS } from "./prompt.ts";
 import type { FromTwilio, Handoff, SetupMessage, ToTwilio } from "./relay.ts";
 import { CATEGORIES, newId, type Report, reportText, type Store } from "./store.ts";
+import { isPhoneNumber } from "./limits.ts";
 import { containsAny, forSpeech, maskPhone, normalise, readAnswer } from "./text.ts";
+import { PHONE_CODE_LENGTH } from "./visitors.ts";
 
 export interface SessionDeps {
   locales: Locales;
@@ -33,6 +35,10 @@ export interface SessionDeps {
   /** The menu needs a key press or a word. Detection reads the language from each prompt. */
   detectLanguage: boolean;
   canTransfer: boolean;
+  /** Gives the call to the visitor with this phone code. Missing if there is no test page. */
+  claimTestCall: ((phoneCode: string) => boolean) | undefined;
+  onModelRequest: () => void;
+  onEnded: () => void;
   onChange: () => void;
 }
 
@@ -51,6 +57,8 @@ export interface CallView {
   state: "live" | "stopped" | "with_person" | "ended";
   emergency: boolean;
   wantsPerson: boolean;
+  /** An invited visitor decides on this call. Nothing from it is ever delivered. */
+  isTest: boolean;
   report: Report | undefined;
   transcript: TranscriptLine[];
   /** Milliseconds from the caller's last word to our first, one per answer. */
@@ -78,6 +86,9 @@ const MAX_STEPS = 4;
 const MAX_UNCLEAR_ANSWERS = 3;
 const MAX_WORDS_TO_PICK_LANGUAGE = 3;
 const MODEL_TIMEOUT_MS = 12_000;
+const MAX_CODE_TRIES = 3;
+/** After a pause this long, a key is no longer part of a phone code. */
+const CODE_PAUSE_MS = 5_000;
 
 const CONSEQUENCE = {
   authority: "consequenceAuthority",
@@ -116,6 +127,12 @@ export class CallSession {
   #holdTimer: NodeJS.Timeout | undefined;
   #finishTimer: NodeJS.Timeout | undefined;
   #hardStopTimer: NodeJS.Timeout | undefined;
+  #timeLimit: NodeJS.Timeout | undefined;
+  readonly #startedAt = Date.now();
+  /** The keys pressed after a star. */
+  #code: string | undefined;
+  #codeKeyAt = 0;
+  #codeTries = 0;
   #finishing = false;
   #closed = false;
 
@@ -134,12 +151,14 @@ export class CallSession {
       state: "live",
       emergency: false,
       wantsPerson: false,
+      isTest: false,
       report: undefined,
       transcript: [],
       latencies: [],
     };
     deps.log.append("call.started", this.callSid, { from: this.view.from });
     this.#greet();
+    this.#limitTime();
   }
 
   get language(): string {
@@ -186,7 +205,7 @@ export class CallSession {
     this.#abandonTurn();
     this.#clearTimers();
     this.#end("stopped");
-    this.#hardStopTimer = setTimeout(() => void this.#hangUp(), this.#deps.timings.hardStopMs);
+    this.#cutIfStillOpen();
     this.#note(`Stopped by ${by}`);
     try {
       this.#deps.brake.cancel(this.callSid, "stopped");
@@ -204,6 +223,7 @@ export class CallSession {
     this.#abandonTurn();
     this.#clearTimers();
     clearTimeout(this.#hardStopTimer);
+    this.#deps.onEnded();
     if (this.view.state === "live") this.view.state = "ended";
     // Someone who has to hang up quickly still wants their report to go out, so a request the
     // caller already agreed to stays open. One they had not answered yet is dropped.
@@ -270,6 +290,7 @@ export class CallSession {
 
   #onKey(digit: string): void {
     this.#callerIsHere();
+    if (this.#deps.claimTestCall && this.#isCodeKey(digit)) return;
     if (digit === "0") {
       this.#addLine("caller", "[key 0]");
       this.#toPerson();
@@ -291,6 +312,33 @@ export class CallSession {
     this.#addLine("caller", `[key ${digit}]`);
     this.#useLanguage(locale);
     this.#say("ready");
+  }
+
+  /** A star and six digits connect the call to a visitor's test page. */
+  #isCodeKey(key: string): boolean {
+    const now = Date.now();
+    if (key === "*") this.#code = "";
+    else if (this.#code === undefined || now - this.#codeKeyAt > CODE_PAUSE_MS) {
+      this.#code = undefined;
+      return false;
+    } else this.#code += key;
+    this.#codeKeyAt = now;
+    if (this.#code.length < PHONE_CODE_LENGTH) return true;
+
+    const code = this.#code;
+    this.#code = undefined;
+    if (this.view.isTest || ++this.#codeTries > MAX_CODE_TRIES) return true;
+    this.#abandonTurn();
+    if (this.#deps.claimTestCall?.(code)) {
+      this.view.isTest = true;
+      this.#deps.log.append("call.test", this.callSid);
+      this.#say("testCall");
+      if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") this.#say("yesOrNo");
+    } else {
+      this.#say("wrongCode");
+    }
+    this.#deps.onChange();
+    return true;
   }
 
   #onInterrupt(heard: string): void {
@@ -351,6 +399,7 @@ export class CallSession {
     try {
       for (let step = 0; step < MAX_STEPS; step++) {
         const calls: ToolCall[] = [];
+        this.#deps.onModelRequest();
         const stream = this.#deps.llm.stream(
           {
             system: this.#systemPrompt(),
@@ -485,7 +534,7 @@ export class CallSession {
           return refuse("Another request is still waiting for a decision.");
         }
         if (kind === "sms" && !field("sms_text")) return refuse("sms_text is required.");
-        if (kind === "sms" && !/^\+\d{7,}$/.test(this.#callerPhone)) {
+        if (kind === "sms" && !isPhoneNumber(this.#callerPhone)) {
           return refuse("The caller hides their number, so a text message is not possible.");
         }
         const includeName = input.include_name === true && report.callerName !== "";
@@ -555,6 +604,7 @@ export class CallSession {
     // The model may have asked to hang up in the same answer. Not now.
     clearTimeout(this.#finishTimer);
     this.#finishing = false;
+    this.#limitTime();
     if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") {
       this.#deps.brake.cancel(this.callSid, "emergency");
     }
@@ -651,13 +701,40 @@ export class CallSession {
     this.#finishTimer = setTimeout(() => {
       this.view.state = reason === "human" ? "with_person" : "ended";
       this.#end(reason);
+      // A line that stays open by mistake costs money.
+      if (reason === "done") this.#cutIfStillOpen();
       this.#deps.onChange();
     }, wait);
+  }
+
+  /** Starts the clock for the longest a call may take. Danger gives the caller more time. */
+  #limitTime(): void {
+    clearTimeout(this.#timeLimit);
+    const { maxCallMs, maxEmergencyCallMs } = this.#deps.timings;
+    if (maxCallMs === 0) return;
+    const limit = this.view.emergency ? Math.max(maxCallMs, maxEmergencyCallMs) : maxCallMs;
+    this.#timeLimit = setTimeout(() => this.#onTimeUp(), this.#startedAt + limit - Date.now());
+  }
+
+  #onTimeUp(): void {
+    if (this.view.state !== "live" || this.#finishing) return;
+    this.#abandonTurn();
+    this.#say("timeUp", { interruptible: false });
+    this.#finish("done");
+    try {
+      this.#deps.log.append("call.time_limit", this.callSid);
+    } catch (error) {
+      console.error(`[${this.callSid}] ${error}`);
+    }
   }
 
   #end(reason: Handoff["reason"]): void {
     const handoff: Handoff = { reason, language: this.#locale.id };
     this.#send({ type: "end", handoffData: JSON.stringify(handoff) });
+  }
+
+  #cutIfStillOpen(): void {
+    this.#hardStopTimer = setTimeout(() => void this.#hangUp(), this.#deps.timings.hardStopMs);
   }
 
   async #hangUp(): Promise<void> {
@@ -755,6 +832,7 @@ export class CallSession {
   #clearTimers(): void {
     clearTimeout(this.#silenceTimer);
     clearTimeout(this.#finishTimer);
+    clearTimeout(this.#timeLimit);
     clearInterval(this.#holdTimer);
   }
 

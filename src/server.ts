@@ -1,4 +1,4 @@
-/** The side Twilio talks to: three webhooks and one WebSocket. */
+/** The public side: three webhooks and one WebSocket for Twilio, and the visitors' test page. */
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { Duplex } from "node:stream";
 import twilio from "twilio";
@@ -8,12 +8,14 @@ import { HttpError, handleWith, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
 import { parseFromTwilio, parseHandoff } from "./relay.ts";
 import type { CallSession } from "./session.ts";
-import { afterTwiml, dialledTwiml, relayUrl, startTwiml } from "./twiml.ts";
+import { TestPage } from "./testpage.ts";
+import { afterTwiml, dialledTwiml, refusedTwiml, relayUrl, startTwiml } from "./twiml.ts";
 
 const MAX_MESSAGE = 64 * 1024;
 
 export function createPublicServer(line: Line): Server {
   const { config, locales } = line;
+  const testPage = line.visitors && new TestPage(line, line.visitors);
 
   /** Only Twilio knows our auth token, so only Twilio can sign a request with it. */
   function isFromTwilio(request: IncomingMessage, urls: string[], params = {}): boolean {
@@ -33,6 +35,10 @@ export function createPublicServer(line: Line): Server {
         reply(response, 200, "text/plain", "ok");
         return;
       }
+      if (testPage && /^\/try(\/|$)/.test(url.pathname)) {
+        await testPage.handle(request, response, url.pathname.slice("/try".length));
+        return;
+      }
       if (request.method !== "POST" || !url.pathname.startsWith("/voice")) {
         throw new HttpError(404, "Not found");
       }
@@ -48,7 +54,9 @@ export function createPublicServer(line: Line): Server {
       let twiml: string;
       switch (url.pathname) {
         case "/voice":
-          twiml = startTwiml(config, locales);
+          twiml = line.admit(params.CallSid ?? "", params.From ?? "")
+            ? startTwiml(config, locales)
+            : refusedTwiml(locales, emergencyNumber);
           break;
         case "/voice/after":
           twiml = afterTwiml(config, locales, {
@@ -64,6 +72,7 @@ export function createPublicServer(line: Line): Server {
           });
           break;
         case "/voice/dialled": {
+          line.limits.addSeconds(Number(params.DialCallDuration));
           const language = url.searchParams.get("language") ?? "";
           twiml = dialledTwiml(locales, language, params.DialCallStatus ?? "", emergencyNumber);
           break;
@@ -89,7 +98,12 @@ export function createPublicServer(line: Line): Server {
     }
     relay.handleUpgrade(request, socket, head, (ws) => relay.emit("connection", ws, request));
   });
-  server.on("close", () => relay.close());
+  line.once("close", () => {
+    // A server does not finish closing while a call is still connected.
+    for (const socket of relay.clients) socket.terminate();
+    relay.close();
+    testPage?.close();
+  });
   return server;
 }
 

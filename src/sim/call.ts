@@ -9,12 +9,12 @@ const phone = await FakePhone.dial(url, {
     if (who !== "caller") console.log(`${who}: ${text}`);
   },
 });
-console.log("Type a sentence, or # and a digit for a key press (#2). An empty line hangs up.\n");
+console.log("Type a sentence, or # and the keys to press (#2, #*123456). An empty line hangs up.\n");
 
 for await (const line of terminal) {
   if (phone.finalTwiml !== undefined) break;
   if (line === "") phone.hangUp();
-  else if (/^#\d$/.test(line)) phone.press(line[1]!);
+  else if (/^#[\d*]+$/.test(line)) phone.press(line.slice(1));
   else phone.say(line);
   if (line === "") break;
 }

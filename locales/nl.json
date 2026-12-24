@@ -45,9 +45,13 @@
     "silence": "Bent u er nog?",
     "silenceEnd": "Ik hoor u niet, dus ik hang nu op. Bent u in gevaar, bel dan {number}. U kunt altijd terugbellen.",
     "stopped": "Een medewerker heeft dit gesprek gestopt. Bent u in gevaar, bel dan {number}.",
+    "lineFull": "Deze lijn kan uw gesprek nu niet aannemen. Bent u in gevaar, bel dan {number}. Probeer het anders later opnieuw.",
+    "timeUp": "We hebben de maximale tijd voor één gesprek bereikt, dus ik hang nu op. Bent u in gevaar, bel dan {number}. U kunt altijd terugbellen.",
     "technical": "Sorry, we hebben een technisch probleem. Bent u in gevaar, bel dan {number}. Bel anders over een paar minuten opnieuw.",
     "sayAgain": "Sorry, dat heb ik niet verstaan. Kunt u het herhalen?",
     "oneMoment": "Goed, een moment.",
+    "testCall": "Dit is nu een testgesprek, en u hebt zelf dienst. Op uw pagina kunt u goedkeuren, afwijzen of stoppen. Er wordt niets echt verstuurd. Gaat u verder.",
+    "wrongCode": "Die code ken ik niet. Druk op het sterretje en de zes cijfers van uw pagina om het opnieuw te proberen.",
     "anythingElse": "Kan ik nog iets voor u doen?",
     "goodbye": "Bedankt voor uw telefoontje. Het beste, en tot ziens."
   },

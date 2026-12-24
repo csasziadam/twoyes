@@ -60,6 +60,18 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
   return response.toString();
 }
 
+/** The line takes no more calls for now. Nobody is turned away without the emergency number. */
+export function refusedTwiml(locales: Locales, emergencyNumber: EmergencyNumber): string {
+  const response = new twilio.twiml.VoiceResponse();
+  // The caller has not picked a language yet, so they hear all of them.
+  for (const locale of locales.list) {
+    const voice = { language: locale.code, voice: locale.sayVoice } as never;
+    response.say(voice, phrase(locale, "lineFull", emergencyNumber));
+  }
+  response.hangup();
+  return response.toString();
+}
+
 /** Twilio's code for an invalid provider, model, voice or language combination. */
 const INVALID_PARAMETER = "64101";
 
@@ -95,7 +107,8 @@ export function afterTwiml(config: Config, locales: Locales, call: AfterCall): s
     say("stopped");
   } else if (handoff?.reason === "human" && config.dutyPhone) {
     const action = `${config.publicUrl}/voice/dialled?language=${locale.id}`;
-    response.dial({ action, method: "POST", timeout: 25 }, config.dutyPhone);
+    const timeLimit = Math.ceil(config.timings.maxCallMs / 1000);
+    response.dial({ action, method: "POST", timeout: 25, timeLimit }, config.dutyPhone);
     return response.toString();
   } else if (call.sessionStatus === "failed") {
     say("technical");

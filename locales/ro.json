@@ -46,9 +46,13 @@
     "silence": "Mai sunteți la telefon?",
     "silenceEnd": "Nu vă aud, așa că închid acum. Dacă sunteți în pericol, sunați la {number}. Puteți suna din nou oricând.",
     "stopped": "O persoană a oprit acest apel. Dacă sunteți în pericol, sunați la {number}.",
+    "lineFull": "Linia nu poate prelua apelul acum. Dacă sunteți în pericol, sunați la {number}. Altfel, încercați din nou mai târziu.",
+    "timeUp": "Am ajuns la limita de timp pentru un apel, așa că închid acum. Dacă sunteți în pericol, sunați la {number}. Puteți suna din nou oricând.",
     "technical": "Ne pare rău, avem o problemă tehnică. Dacă sunteți în pericol, sunați la {number}. Altfel, sunați din nou peste câteva minute.",
     "sayAgain": "Îmi pare rău, nu am înțeles. Puteți repeta?",
     "oneMoment": "Bine, un moment.",
+    "testCall": "Acesta este acum un apel de test, iar deciziile le luați pe pagina de test. Acolo puteți aproba, respinge sau opri. Nimic nu va fi trimis cu adevărat. Vă rog să continuați.",
+    "wrongCode": "Nu cunosc acest cod. Pentru a încerca din nou, apăsați steluța și cele șase cifre de pe pagină.",
     "anythingElse": "Mai este ceva?",
     "goodbye": "Vă mulțumim pentru apel. Toate cele bune, la revedere."
   },

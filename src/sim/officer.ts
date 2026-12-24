@@ -1,20 +1,41 @@
-/** The person on duty, for local tests. Uses the same HTTP API as the buttons on the console. */
+/** The person on duty, for local tests. Uses the same HTTP API as the buttons on the pages. */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Approval } from "../brake.ts";
-import type { DutyState } from "../duty.ts";
+import type { ConsoleState } from "../console.ts";
 
 export class FakeOfficer {
   readonly #url: string;
   readonly #name: string;
+  readonly #headers: Record<string, string>;
 
-  constructor(dutyUrl: string, name: string) {
+  constructor(dutyUrl: string, name: string, headers: Record<string, string> = {}) {
     this.#url = dutyUrl;
     this.#name = name;
+    this.#headers = headers;
   }
 
-  async state(): Promise<DutyState> {
-    const response = await fetch(`${this.#url}/api/state`);
-    return (await response.json()) as DutyState;
+  /** An invited visitor, who is on duty for their own test calls only. */
+  static async visitor(
+    localUrl: string,
+    accessCode: string,
+    name: string,
+    origin = localUrl,
+  ): Promise<{ page: FakeOfficer; phoneCode: string }> {
+    const response = await fetch(`${localUrl}/try/api/sign-in`, {
+      method: "POST",
+      headers: { origin, "x-safeline-duty": "1" },
+      body: JSON.stringify({ code: accessCode }),
+    });
+    if (!response.ok) throw new Error(await response.text());
+    const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
+    const page = new FakeOfficer(`${localUrl}/try`, name, { cookie, origin });
+    const { phoneCode } = (await page.state()) as ConsoleState & { phoneCode: string };
+    return { page, phoneCode };
+  }
+
+  async state(): Promise<ConsoleState> {
+    const response = await fetch(`${this.#url}/api/state`, { headers: this.#headers });
+    return (await response.json()) as ConsoleState;
   }
 
   async stop(callSid: string): Promise<number> {
@@ -39,7 +60,7 @@ export class FakeOfficer {
   async #post(path: string, body: Record<string, unknown>): Promise<number> {
     const response = await fetch(this.#url + path, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-safeline-duty": "1" },
+      headers: { "content-type": "application/json", "x-safeline-duty": "1", ...this.#headers },
       body: JSON.stringify({ ...body, by: this.#name }),
     });
     await response.text();

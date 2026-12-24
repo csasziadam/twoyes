@@ -45,9 +45,13 @@
     "silence": "Halló, itt van még?",
     "silenceEnd": "Nem hallom, ezért most leteszem. Ha veszélyben van, hívja ezt a számot: {number}. Bármikor visszahívhat.",
     "stopped": "Ezt a hívást egy ember leállította. Ha veszélyben van, hívja ezt a számot: {number}.",
+    "lineFull": "Ez a vonal most nem tudja fogadni a hívást. Ha veszélyben van, hívja ezt a számot: {number}. Más ügyben kérem, próbálja újra később.",
+    "timeUp": "Elértük az egy hívásra szánt időt, ezért most leteszem. Ha veszélyben van, hívja ezt a számot: {number}. Bármikor újra hívhat.",
     "technical": "Elnézést, technikai hiba van. Ha veszélyben van, hívja ezt a számot: {number}. Más ügyben kérem, hívjon újra néhány perc múlva.",
     "sayAgain": "Elnézést, ezt nem értettem. Megismételné?",
     "oneMoment": "Rendben, egy pillanat.",
+    "testCall": "Ez mostantól próbahívás, és ön az ügyeletes. Az oldalán jóváhagyhat, elutasíthat, vagy leállíthatja a hívást. Valójában semmi nem megy el. Kérem, folytassa.",
+    "wrongCode": "Ezt a kódot nem ismerem. Az újabb próbához nyomja meg a csillagot, majd az oldalán látható hat számjegyet.",
     "anythingElse": "Segíthetek még valamiben?",
     "goodbye": "Köszönjük a hívást. Minden jót, viszonthallásra."
   },

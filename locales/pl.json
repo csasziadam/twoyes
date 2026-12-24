@@ -46,9 +46,13 @@
     "silence": "Halo, czy mnie słychać?",
     "silenceEnd": "Nic nie słychać, więc teraz zakończę rozmowę. W razie niebezpieczeństwa proszę dzwonić pod {number}. Można zadzwonić ponownie o każdej porze.",
     "stopped": "Rozmowa została zatrzymana przez człowieka. W razie niebezpieczeństwa proszę dzwonić pod {number}.",
+    "lineFull": "Ta linia nie może teraz przyjąć rozmowy. W razie niebezpieczeństwa proszę dzwonić pod {number}. W innej sprawie proszę spróbować później.",
+    "timeUp": "To już limit czasu jednej rozmowy, więc teraz się rozłączę. W razie niebezpieczeństwa proszę dzwonić pod {number}. Można zadzwonić ponownie w każdej chwili.",
     "technical": "Przepraszamy, mamy problem techniczny. W razie niebezpieczeństwa proszę dzwonić pod {number}. W innej sprawie proszę zadzwonić za kilka minut.",
     "sayAgain": "Przepraszam, nie udało się tego usłyszeć. Proszę powtórzyć.",
     "oneMoment": "Dobrze, chwileczkę.",
+    "testCall": "To jest teraz rozmowa testowa, a decyzje zapadają na stronie testowej. Można tam zatwierdzić, odrzucić albo zatrzymać rozmowę. Nic nie zostanie naprawdę wysłane. Proszę mówić dalej.",
+    "wrongCode": "Nie znam tego kodu. Aby spróbować ponownie, proszę nacisnąć gwiazdkę i sześć cyfr ze strony.",
     "anythingElse": "Czy mogę jeszcze w czymś pomóc?",
     "goodbye": "Dziękuję za telefon. Wszystkiego dobrego, do widzenia."
   },

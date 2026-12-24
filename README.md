@@ -20,6 +20,9 @@ Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude
 The caller can interrupt at any time, except while hearing the emergency number or what cannot be
 undone. Key 0 always asks for a person.
 
+SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
+the number in `DUTY_PHONE`.
+
 ## What the language model does not decide
 
 The model holds the conversation. These parts are plain code in
@@ -49,7 +52,7 @@ duty.
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Type check, tests, and five complete simulated calls |
+| `npm run check` | Type check, tests, and eight complete simulated calls |
 | `npm start` | Starts the line and the duty console |
 | `npm run call` | Calls the running line from a second terminal: you type, it answers |
 
@@ -68,6 +71,42 @@ In live mode every request must carry a valid Twilio signature. The duty console
 on `127.0.0.1` and has no login, so it belongs on the computer of the person on duty. Do not put it
 behind a tunnel.
 
+### Let others try it
+
+Without somebody on duty every request is refused after two minutes, so a visitor would never see an
+approval or STOP. Set `TEST_PAGE_CODE` to open a page at `https://your-address/try` where an invited
+visitor is on duty for their own calls:
+
+1. The visitor enters the access code and gets a personal six-digit phone code.
+2. They call the line and press `*` and those six digits.
+3. The call appears on their page. They approve, reject or press STOP.
+
+A visitor sees no call but their own. What they approve goes to `data/test-outbox` and is never
+delivered. The link `/try#your-access-code` fills in the access code by itself.
+
+### Keep the cost under control
+
+A public phone number can be abused, and every minute costs money. SafeLine limits calls at the same
+time, calls per number, and calls, minutes and model requests per day, and it ends calls that take too
+long. [`.env.example`](.env.example) lists the settings. A caller over a limit hears the emergency
+number in every language before the line closes. Visitors' test calls do not count against their
+number. If usage cannot be written to disk, no call is taken.
+
+These limits are only as good as this server. Set up the outer fence at Twilio as well:
+
+- a subaccount for this line only, with its own credentials;
+- a [usage trigger](https://www.twilio.com/docs/usage/api/usage-trigger) on its cost, with a callback
+  that suspends the subaccount;
+- voice geographic permissions that allow no country but the one of `DUTY_PHONE`.
+
+Set a budget for the model provider too.
+
+### When the model is slow
+
+Set `BEDROCK_BACKUP_MODEL_ID`, and a second model answers whenever the first one fails or has not
+begun after three seconds. The first one then rests for a minute, so that the next answers come at
+once. An answer that has already begun is never started again.
+
 ## Languages
 
 Each language is one file in [`locales/`](locales): fixed sentences, voice, word lists, and how to
@@ -85,6 +124,8 @@ accepts that model name. If Twilio refuses it, the call falls back to the menu.
 - An approved message is written to `data/outbox`. Real delivery is not built yet.
 - Reports are plain files on the server, readable only by the user who runs it.
 - The word lists for danger will miss things. SafeLine is not an emergency service.
+- The daily limits protect the budget, not the caller: when strangers use them up, the line is closed
+  for everyone until midnight UTC.
 - It gives no legal advice.
 
 ## License
