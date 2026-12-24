@@ -68,6 +68,44 @@ test("danger is recognised in the caller's language and in English", () => {
   }
 });
 
+test("Polish: danger in everyday words is recognised, and everyday problems are not danger", () => {
+  const pl = locale("pl");
+  for (const text of [
+    "Szef zamknął nas w magazynie i nie chce nas wypuścić.",
+    "Agencja nas zamknęła w domu na noc.",
+    "W pokoju obok ktoś bije moją koleżankę.",
+    "Współlokator grozi mi nożem.",
+    "Kolega spadł z drabiny i się nie rusza.",
+    "Proszę szybko, on przestał oddychać!",
+    "Koleżanka zemdlała przy taśmie.",
+    "Paleta przygniotła człowieka.",
+    "Poraził go prąd.",
+    "Dom się pali!",
+    "W kuchni strasznie śmierdzi gazem.",
+    "Kierowca jest pijany i zaraz mamy z nim jechać do pracy.",
+    "Chcę się zabić.",
+    "Ratunku!",
+  ]) {
+    assert.ok(soundsLikeDanger(text, pl, en), text);
+  }
+  for (const text of [
+    "Autobus się nie rusza od godziny, stoimy w korku.",
+    "Moja sprawa nie rusza się z miejsca.",
+    "Światło na korytarzu się nie pali.",
+    "Agencja nie reaguje na moje wiadomości.",
+    "Zamknęli nasz zakład i nie mam pracy.",
+    "Obcięli mi godziny i wypłatę.",
+    "Potrącili mi trzysta euro za mieszkanie.",
+    "Wiertarka udarowa jest zepsuta.",
+    "Gwałtownie zmienili nam grafik.",
+    "Miesiąc temu spadłem z drabiny i nie dostałem chorobowego.",
+    "Nie chcę tu dłużej mieszkać.",
+    "Potrzebuję pomocy z umową.",
+  ]) {
+    assert.ok(!soundsLikeDanger(text, pl, en), text);
+  }
+});
+
 test("999 is for the UK, 112 for everyone else", () => {
   const number = (from: string, to: string, outbound = false) =>
     emergencyNumberFor({ from, to, outbound });
