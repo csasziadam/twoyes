@@ -23,6 +23,13 @@ export function relayUrl(publicUrl: string): string {
   return `${publicUrl.replace(/^http/, "ws")}/relay`;
 }
 
+const BACKUP = { transcriptionProvider: "Google", speechModel: "long" };
+
+/** Only a call that the line places itself can compare recognisers, never one that comes in. */
+function isTrial(config: Config, outbound: boolean): boolean {
+  return outbound && config.speechTrial.length > 0;
+}
+
 /** Hands a call to our WebSocket. */
 export function startTwiml(
   config: Config,
@@ -34,8 +41,10 @@ export function startTwiml(
     action: `${config.publicUrl}/voice/after${isRetry ? "?retry=1" : ""}`,
     method: "POST",
   });
-  // A retry means Twilio refused the settings for language detection. The menu needs none.
+  // A retry means Twilio refused the settings for language detection or for a trial. The menu
+  // needs none of them.
   const detect = config.languageMode === "detect" && !isRetry;
+  const trial = isTrial(config, outbound);
   const first = locales.default;
 
   // Attribute names and values follow Twilio's reference, not the helper library's types,
@@ -45,7 +54,7 @@ export function startTwiml(
     ttsProvider: "ElevenLabs",
     voice: first.voices[first.voice],
     ttsLanguage: first.code,
-    transcriptionProvider: "Deepgram",
+    transcriptionProvider: detect ? "Deepgram" : first.transcriptionProvider,
     transcriptionLanguage: detect ? "multi" : first.code,
     speechModel: detect ? config.detectModel : first.speechModel,
     dtmfDetection: "true",
@@ -58,8 +67,14 @@ export function startTwiml(
   // Flux has its own turn detection, Twilio's does not apply to it.
   if (!detect && config.turnDetection) attributes.turnDetection = "true";
   // Twilio keeps hints per language. After a change of language the session sends them again.
-  if (!detect && config.speechHints.length > 0) attributes.hints = config.speechHints.join(",");
-  if (config.measure) attributes.events = "speaker-events";
+  // On a trial call only the recognisers that are meant to know the names get them.
+  if (!detect && !trial && config.speechHints.length > 0) {
+    attributes.hints = config.speechHints.join(",");
+  }
+  const events = [];
+  if (config.measure) events.push("speaker-events");
+  if (trial && !isRetry) events.push("config-updated");
+  if (events.length > 0) attributes.events = events.join(" ");
 
   const relay = connect.conversationRelay(attributes as unknown as RelayAttributes);
   for (const locale of locales.list) {
@@ -68,8 +83,19 @@ export function startTwiml(
       ttsProvider: "ElevenLabs",
       voice: locale.voices[locale.voice],
       // In detect mode the listed languages only serve as hints for Flux.
-      ...(detect ? {} : { transcriptionProvider: "Deepgram", speechModel: locale.speechModel }),
+      ...(detect
+        ? {}
+        : {
+            transcriptionProvider: locale.transcriptionProvider,
+            speechModel: locale.speechModel,
+          }),
     });
+  }
+  if (trial && !isRetry) {
+    // A recogniser that Twilio accepts but that then fails ends the call (error 64114), unless
+    // there is a backup. This one is in Google's list for all of our languages.
+    const failover = relay.failover();
+    for (const { code } of locales.list) failover.language({ code, ...BACKUP });
   }
   if (outbound) relay.parameter({ name: OUTBOUND, value: "true" });
   return response.toString();
@@ -122,14 +148,15 @@ export interface AfterCall {
 /** What Twilio does once the relay session is over. */
 export function afterTwiml(config: Config, locales: Locales, call: AfterCall): string {
   const { handoff, emergencyNumber } = call;
+  const outbound = call.outbound ?? false;
   if (
     call.sessionStatus === "failed" &&
     call.errorCode === INVALID_PARAMETER &&
-    config.languageMode === "detect" &&
+    (config.languageMode === "detect" || isTrial(config, outbound)) &&
     !call.isRetry &&
     !handoff
   ) {
-    return startTwiml(config, locales, { isRetry: true, outbound: call.outbound ?? false });
+    return startTwiml(config, locales, { isRetry: true, outbound });
   }
 
   const locale = locales.byId(handoff?.language || call.language || "") ?? locales.default;

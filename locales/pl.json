@@ -18,6 +18,7 @@
     "female": "Polly.Ola-Neural",
     "male": "Google.pl-PL-Wavenet-G"
   },
+  "transcriptionProvider": "Deepgram",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "112",

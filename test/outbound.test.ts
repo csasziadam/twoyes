@@ -181,9 +181,10 @@ test("without the setting nothing about a call is written down", async () => {
   }
 });
 
+const twilioSays = (ms: number, message: Record<string, unknown>): Mark => ({ ms, by: "twilio", message });
+const lineSays = (ms: number, message: Record<string, unknown>): Mark => ({ ms, by: "line", message });
+
 test("the times of a call are read from the messages", () => {
-  const twilioSays = (ms: number, message: Record<string, unknown>): Mark => ({ ms, by: "twilio", message });
-  const lineSays = (ms: number, message: Record<string, unknown>): Mark => ({ ms, by: "line", message });
   const voice = (ms: number, name: string, value: string) => twilioSays(ms, { type: "info", name, value });
   const stopped = JSON.stringify({ reason: "stopped" });
   const result = measure([
@@ -206,7 +207,7 @@ test("the times of a call are read from the messages", () => {
     { ms: 7_400, by: "webhook", message: { path: "/voice/after" } },
   ]);
   assert.deepEqual(result, {
-    answers: [{ heard: "Dzień dobry", lang: "pl-PL", wordMs: 800, silenceMs: 1_500 }],
+    answers: [{ heard: "Dzień dobry", lang: "pl-PL", by: undefined, wordMs: 800, silenceMs: 1_500 }],
     interruptions: [
       { heardUntil: "Dobrze", voiceMs: 250 },
       { heardUntil: "Gdzie", voiceMs: undefined },
@@ -215,4 +216,31 @@ test("the times of a call are read from the messages", () => {
     stop: { voiceMs: 120, sessionMs: 400 },
     errors: ["Invalid voice"],
   });
+});
+
+test("every answer of a trial call says who understood it so", () => {
+  const code = "pl-PL";
+  const google = { code, transcriptionProvider: "Google", speechModel: "long" };
+  const deepgram = { code, transcriptionProvider: "Deepgram", speechModel: "nova-3-general", hints: "Venlo" };
+  const change = (language: unknown) => lineSays(0, { type: "config", language });
+  const updated = (language: unknown) =>
+    twilioSays(0, { type: "info", name: "configUpdated", value: { language } });
+  const refused = twilioSays(0, { type: "error", description: "Invalid combination" });
+  const prompt = twilioSays(0, { type: "prompt", voicePrompt: "Venlo", lang: code, last: true });
+  const by = (...marks: Mark[]) => measure(marks).answers.map((a) => a.by);
+
+  assert.deepEqual(by(prompt, change(google), prompt, change(deepgram), prompt), [
+    undefined,
+    "google/long",
+    "deepgram/nova-3-general+names",
+  ]);
+  assert.deepEqual(by(change(google), refused, prompt), [undefined], "the first one is refused");
+  assert.deepEqual(by(change(google), change(deepgram), refused, prompt), ["google/long"]);
+  assert.deepEqual(by(change(google), prompt, refused, prompt), ["google/long", "google/long"]);
+  // Twilio reports only what is different, also when a backup takes over.
+  const [english, polish] = [{ ...deepgram, code: "en-GB" }, { ...deepgram, hints: "" }];
+  const start = updated([english, polish]);
+  const backup = updated([{ code, transcriptionProvider: "google", speechModel: "long" }]);
+  assert.deepEqual(by(start, prompt, backup, prompt), ["deepgram/nova-3-general", "google/long"]);
+  assert.deepEqual(by(change([{ code, voice: "x" }]), prompt), [undefined], "only the voice changed");
 });

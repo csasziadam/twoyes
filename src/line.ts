@@ -109,6 +109,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
       timings: config.timings,
       detectLanguage: config.languageMode === "detect",
       speechHints: config.speechHints,
+      speechTrial: setup.outbound ? config.speechTrial : [],
       canTransfer: config.dutyPhone !== undefined,
       claimTestCall: visitors && ((phoneCode) => {
         const isKnown = visitors.claim(phoneCode, callSid);

@@ -16,6 +16,7 @@
   "sayVoices": {
     "female": "Google.hu-HU-Wavenet-B"
   },
+  "transcriptionProvider": "Deepgram",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

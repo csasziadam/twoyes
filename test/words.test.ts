@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
 import { loadLocales, phrase, readLocaleFiles, VOICE_KEY, validateLocale } from "../src/locales.ts";
+import { RECOGNISER_KEY } from "../src/recognition.ts";
 import { containsPhrase, forSpeech, maskPhone, readAnswer, withoutName } from "../src/text.ts";
 
 const DIR = join(import.meta.dirname, "..", "locales");
@@ -90,9 +91,9 @@ test("every language has every sentence, voice and word list", () => {
   assert.deepEqual(all.map((l) => l.id).sort(), ["en", "hu", "nl", "pl", "ro"]);
   assert.equal(new Set(all.map((l) => l.digit)).size, all.length, "digits are unique");
   for (const l of all) {
-    // 0 is a person and 9 the other voice. Every sentence must be complete once the numbers are
+    // 0 is a person, 9 the other voice and 8 the next recogniser on a trial. Every sentence must be complete once the numbers are
     // filled in, and the caller has to hear which key changes the voice.
-    assert.ok(!["0", VOICE_KEY].includes(l.digit), l.id);
+    assert.ok(!["0", VOICE_KEY, RECOGNISER_KEY].includes(l.digit), l.id);
     assert.notEqual(l.voices.female, l.voices.male, l.id);
     assert.match(l.phrases.ready, /9|kilences/, l.id);
     for (const key of Object.keys(l.phrases) as (keyof typeof l.phrases)[]) {
@@ -110,6 +111,15 @@ test("every language has every sentence, voice and word list", () => {
 test("an incomplete language file is refused", () => {
   const broken = { ...en, phrases: { ...en.phrases, emergency: "" } };
   assert.throws(() => validateLocale(broken, "xx.json"), /xx\.json.*phrases\.emergency/);
+});
+
+test("a language file cannot ask for speech recognition that does not know the language", () => {
+  const polish = (settings: object) => () => validateLocale({ ...locale("pl"), ...settings }, "pl.json");
+  const google = { transcriptionProvider: "Google" };
+  assert.equal(polish({ ...google, speechModel: "long" })().speechModel, "long");
+  assert.throws(polish({ ...google, speechModel: "telephony" }), /pl\.json: Google telephony does not understand pl/);
+  assert.throws(polish(google), /Google has no model "nova-3-general"/);
+  assert.throws(polish({ transcriptionProvider: "deepgram" }), /must be Deepgram or Google/);
 });
 
 test("speech has no formatting and logs have no phone numbers", () => {

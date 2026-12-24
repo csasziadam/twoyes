@@ -15,6 +15,7 @@
     "female": "Polly.Amy-Neural",
     "male": "Polly.Brian-Neural"
   },
+  "transcriptionProvider": "Deepgram",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

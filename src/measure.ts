@@ -4,6 +4,7 @@
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { LanguageSettings } from "./relay.ts";
 
 export interface Mark {
   /** Milliseconds since the first mark of this call. */
@@ -51,6 +52,11 @@ export interface Measurements {
   answers: {
     heard: string;
     lang: string;
+    /**
+     * On a trial call, who understood it so: "google/long" or "deepgram/nova-3-general+names".
+     * Twilio's own word if it reports changes, or else what we asked for.
+     */
+    by: string | undefined;
     /** From Twilio's transcript to our first word. This is the model and our own code. */
     wordMs: number | undefined;
     /**
@@ -94,9 +100,22 @@ export function measure(marks: readonly Mark[]): Measurements {
   const isWord = ({ by, message }: Mark) =>
     by === "line" && message.type === "text" && message.token !== "";
 
+  /** The recogniser of each language, by its code. */
+  let recognisers: Record<string, LanguageSettings> = {};
+  /** What to go back to if Twilio refuses the change that we have just asked for. */
+  let before: Record<string, LanguageSettings> | undefined;
+
   marks.forEach((mark, i) => {
     const { by, message } = mark;
+    const changes = recognisersIn(mark);
+    if (changes.length > 0) before = by === "line" ? recognisers : undefined;
+    for (const change of changes) {
+      const { code } = change;
+      recognisers = { ...recognisers, [code]: { ...recognisers[code], ...change } };
+    }
     if (isPrompt(mark)) {
+      before = undefined;
+      const recogniser = recognisers[String(message.lang)];
       const next = marks.findIndex((m, n) => n > i && isPrompt(m));
       const end = next < 0 ? marks.length : next;
       const quiet = lastBefore(i, speaking("client", false));
@@ -104,6 +123,7 @@ export function measure(marks: readonly Mark[]): Measurements {
       result.answers.push({
         heard: String(message.voicePrompt),
         lang: String(message.lang),
+        by: recogniser && nameOf(recogniser),
         wordMs: until(i, isWord, end),
         silenceMs:
           voice === undefined || quiet < 0 ? undefined : voice + mark.ms - marks[quiet]!.ms,
@@ -125,12 +145,30 @@ export function measure(marks: readonly Mark[]): Measurements {
         sessionMs: until(i, (m) => m.by === "webhook"),
       };
     } else if (by === "twilio" && message.type === "error") {
+      recognisers = before ?? recognisers;
+      before = undefined;
       result.errors.push(String(message.description));
     } else if (by === "webhook" && message.error) {
       result.errors.push(`${message.error} ${message.message ?? ""}`.trim());
     }
   });
   return result;
+}
+
+/** The languages whose recogniser this message changes, with their new settings. */
+function recognisersIn({ by, message }: Mark): LanguageSettings[] {
+  let settings: unknown;
+  if (by === "line" && message.type === "config") settings = message.language;
+  if (by === "twilio" && message.type === "info" && message.name === "configUpdated") {
+    settings = (message.value as { language?: unknown } | undefined)?.language;
+  }
+  const isRecogniser = (s: LanguageSettings) =>
+    s.transcriptionProvider !== undefined || s.speechModel !== undefined || s.hints !== undefined;
+  return ([settings ?? []].flat() as LanguageSettings[]).filter(isRecogniser);
+}
+
+function nameOf({ transcriptionProvider, speechModel, hints }: LanguageSettings): string {
+  return `${transcriptionProvider}/${speechModel}${hints ? "+names" : ""}`.toLowerCase();
 }
 
 /**

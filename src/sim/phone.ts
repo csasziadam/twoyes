@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WebSocket } from "ws";
 import type { CallControl } from "../control.ts";
+import type { LanguageSettings } from "../relay.ts";
 
 export interface PhoneLine {
   who: "caller" | "agent" | "twilio";
@@ -25,6 +26,12 @@ export interface PhoneOptions {
   sign?: (url: string, params: Record<string, string>) => Record<string, string>;
   /** Where the server really is, if its public address is not this computer. */
   localUrl?: string;
+  /** Speech models that Twilio does not accept during a call. */
+  refuses?: string[];
+  /** Speech models that Twilio accepts, and that then fail. */
+  breaks?: string[];
+  /** Twilio does not accept <Failover>, so the call has to do without. */
+  refusesFailover?: boolean;
   onLine?: (line: PhoneLine) => void;
 }
 
@@ -36,7 +43,28 @@ const ALLOWED: Record<string, string[]> = {
   end: ["type", "handoffData"],
 };
 
+/** The same for one language in a `config` message. */
+const LANGUAGE_FIELDS = [
+  "code",
+  "ttsProvider",
+  "voice",
+  "transcriptionProvider",
+  "speechModel",
+  "hints",
+];
+
 const WAIT_MS = 5_000;
+
+/** The attributes of the first tag that matches. */
+function attributesOf(twiml: string, tag: string): Record<string, string> {
+  const found = twiml.match(new RegExp(`<${tag} ([^>]*)>`))?.[1] ?? "";
+  return Object.fromEntries(
+    [...found.matchAll(/(\w+)="([^"]*)"/g)].map(([, name, value = ""]) => [
+      name,
+      value.replaceAll("&amp;", "&"),
+    ]),
+  );
+}
 
 export class CallOver extends Error {}
 
@@ -63,8 +91,12 @@ export class FakePhone {
   /** Missing if the line did not take the call. */
   #socket: WebSocket | undefined;
   #actionUrl = "";
-  /** The voice of each language, as Twilio would have it at this moment. */
-  readonly #voices = new Map<string, string>();
+  /** The settings of each language, as Twilio would have them at this moment. */
+  readonly #languages = new Map<string, LanguageSettings>();
+  /** What takes over if a recogniser fails. That happens once in a call. */
+  readonly #backups = new Map<string, LanguageSettings>();
+  #reportsChanges = false;
+  #errorCode: string | undefined;
   #sentence = "";
   #read = 0;
   #handoffData: string | undefined;
@@ -107,6 +139,12 @@ export class FakePhone {
       utteranceUntilInterrupt: heard,
       durationUntilInterruptMs: heard.length * 65,
     });
+  }
+
+  /** Who would listen to the caller at this moment. */
+  get recogniser(): string {
+    const { transcriptionProvider, speechModel, hints } = this.#settings(this.listensFor);
+    return `${transcriptionProvider}/${speechModel}${hints ? "+names" : ""}`;
   }
 
   hangUp(): void {
@@ -176,18 +214,27 @@ export class FakePhone {
       this.#afterCall(twiml);
       return;
     }
-    const attribute = (name: string) =>
-      twiml.match(new RegExp(` ${name}="([^"]*)"`))?.[1]?.replaceAll("&amp;", "&") ?? "";
-    for (const [, code = "", voice = ""] of twiml.matchAll(
-      /<Language code="([^"]*)"[^>]* voice="([^"]*)"/g,
-    )) {
-      this.#voices.set(code, voice);
+    this.#actionUrl = attributesOf(twiml, "Connect").action ?? "";
+    if (this.#options.refusesFailover && twiml.includes("<Failover>")) {
+      const failed = { SessionStatus: "failed", ErrorCode: "64101" };
+      return this.#connect(await this.#post(this.#actionUrl, failed));
     }
-    this.#actionUrl = attribute("action");
-    this.listensFor = attribute("transcriptionLanguage");
+    const { url = "", events = "", ...relay } = attributesOf(twiml, "ConversationRelay");
+    this.listensFor = relay.transcriptionLanguage ?? "";
+    this.#reportsChanges = events.split(" ").includes("config-updated");
+    const [languages = "", backups = ""] = twiml.split("<Failover>");
+    for (const [settings, part] of [
+      [this.#languages, languages],
+      [this.#backups, backups],
+    ] as const) {
+      for (const [tag] of part.matchAll(/<Language [^>]*>/g)) {
+        const { code = "", ...rest } = attributesOf(tag, "Language");
+        settings.set(code, { code, ...rest });
+      }
+    }
+    if (relay.hints) this.#settings(this.listensFor).hints = relay.hints;
     const parameters = twiml.matchAll(/<Parameter name="([^"]*)" value="([^"]*)"/g);
     const customParameters = Object.fromEntries([...parameters].map(([, name, value]) => [name, value]));
-    const url = attribute("url");
     const { localUrl } = this.#options;
     const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
     const socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
@@ -226,12 +273,14 @@ export class FakePhone {
       this.#sentence = "";
       const { lang = "", interruptible = true } = message;
       if (text) {
-        this.#add({ who: "agent", text, lang, interruptible, voice: this.#voices.get(lang) });
+        const { voice = "" } = this.#settings(lang);
+        this.#add({ who: "agent", text, lang, interruptible, voice });
       }
     } else if (message.type === "config") {
-      for (const { code, voice } of message.language) this.#voices.set(code, voice);
+      this.#configure(raw, [message.language ?? []].flat());
     } else if (message.type === "language") {
       this.listensFor = message.transcriptionLanguage;
+      if (message.hints) this.#settings(this.listensFor).hints = message.hints;
     } else if (message.type === "end") {
       this.#handoffData = message.handoffData;
       // As on real calls: `end` does not cut the voice off. What has arrived is still spoken.
@@ -240,6 +289,43 @@ export class FakePhone {
       if (text) this.#add({ who: "agent", text, lang: "", interruptible: true });
       this.#socket?.close(1000);
     }
+  }
+
+  #settings(code: string): LanguageSettings {
+    const settings = this.#languages.get(code) ?? { code };
+    this.#languages.set(code, settings);
+    return settings;
+  }
+
+  /** As Twilio describes it: all of the message applies or nothing, and a refusal ends no call. */
+  #configure(raw: string, changes: LanguageSettings[]): void {
+    const { refuses = [], breaks = [] } = this.#options;
+    for (const change of changes) {
+      const unknown = Object.keys(change).some((field) => !LANGUAGE_FIELDS.includes(field));
+      if (unknown || Object.keys(change).length < 2) this.protocolErrors.push(raw);
+      if (refuses.includes(change.speechModel ?? "")) {
+        const description = "Invalid provider, voice, or model combination";
+        this.#send({ type: "error", description });
+        return;
+      }
+    }
+    for (const change of changes) this.#apply(change);
+    if (!breaks.includes(this.#settings(this.listensFor).speechModel ?? "")) return;
+    const backup = this.#backups.get(this.listensFor);
+    if (backup) {
+      this.#backups.clear();
+      this.#apply(backup);
+      return;
+    }
+    this.#send({ type: "error", description: "ASR Provider Connection Error, code: 64114" });
+    this.#errorCode = "64114";
+    this.#socket?.close(1000);
+  }
+
+  #apply(change: LanguageSettings): void {
+    Object.assign(this.#settings(change.code), change);
+    if (!this.#reportsChanges || change.code !== this.listensFor) return;
+    this.#send({ type: "info", name: "configUpdated", value: { language: [change] } });
   }
 
   #redirect(twiml: string): void {
@@ -253,6 +339,7 @@ export class FakePhone {
     try {
       const twiml = await this.#post(this.#actionUrl, {
         SessionStatus: this.#handoffData === undefined ? "completed" : "ended",
+        ...(this.#errorCode ? { SessionStatus: "failed", ErrorCode: this.#errorCode } : {}),
         ...(this.#handoffData === undefined ? {} : { HandoffData: this.#handoffData }),
       });
       this.#afterCall(this.#newTwiml ?? twiml);

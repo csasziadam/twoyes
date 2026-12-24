@@ -55,7 +55,7 @@ duty.
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Type check, tests, and nine complete simulated calls |
+| `npm run check` | Type check, tests, and twelve complete simulated calls |
 | `npm start` | Starts the line and the duty console |
 | `npm run call` | Calls the running line from a second terminal: you type, it answers |
 
@@ -87,6 +87,25 @@ npm run callme -- --call    # the same, and after Enter one real call, which cos
 It places one call and never tries again. Afterwards it shows how long the caller waited for each
 answer, how fast the voice stopped when they talked over it, and how long STOP took. For this it
 writes the times and the words of the call to `data/measured`. Delete that folder when you are done.
+
+### Compare speech recognition
+
+Whether a town or an employer is understood depends on the language and on the recogniser. To
+compare several in one call, list them in `SPEECH_TRIAL`:
+
+```sh
+SPEECH_TRIAL=Google/long,Deepgram/nova-3-general+names
+```
+
+Then let the line call you. Key 8 switches to the next one, and the voice says its number and
+provider. If Twilio refuses it, the voice says "error" and the one before goes on listening. `+names`
+means that it gets the names from `SPEECH_HINTS`. After the call, each answer shows who understood it.
+
+This works only on calls that the line places itself, never for somebody who calls in. The start of
+such a call also names a backup, because a recogniser that breaks down would otherwise end it.
+
+To keep the best one, put it into the language's file as `transcriptionProvider` and `speechModel`.
+A pair that is known not to understand the language is refused at the start.
 
 ### Let others try it
 

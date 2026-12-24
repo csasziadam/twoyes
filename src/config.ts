@@ -1,5 +1,6 @@
 /** All settings come from the environment. See .env.example for what each one does. */
 import type { LimitSettings } from "./limits.ts";
+import { pairProblem, parseRecogniser, type Recogniser } from "./recognition.ts";
 
 export type Env = Record<string, string | undefined>;
 
@@ -37,6 +38,8 @@ export interface Config {
   turnDetection: boolean;
   /** Names that callers are likely to say, for example towns. They help the speech recognition. */
   speechHints: string[];
+  /** Recognisers to compare. Only calls that this line places itself can switch between them. */
+  speechTrial: Recogniser[];
   dutyPhone: string | undefined;
   twilio: { accountSid: string | undefined; authToken: string | undefined };
   llm: "scripted" | "bedrock";
@@ -59,9 +62,6 @@ export interface Config {
   dataDir: string;
   timings: Timings;
 }
-
-/** Languages Deepgram Flux v1.0 understands. Version 1.5 adds Polish, Romanian and Hungarian. */
-const FLUX_V1_LANGUAGES = ["en", "es", "fr", "de", "hi", "ru", "pt", "ja", "it", "nl"];
 
 /** The test page is public, so its code has to be too long to guess. */
 const MIN_ACCESS_CODE = 12;
@@ -111,6 +111,7 @@ export function loadConfig(env: Env): Config {
     detectModel: env.DETECT_SPEECH_MODEL || "flux",
     turnDetection: oneOf(env, "TURN_DETECTION", ["true", "false"], "true") === "true",
     speechHints: list(env.SPEECH_HINTS || ""),
+    speechTrial: list(env.SPEECH_TRIAL || "").map(parseRecogniser),
     dutyPhone: env.DUTY_PHONE || undefined,
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID || undefined,
@@ -175,13 +176,21 @@ export function checkConfig(config: Config): void {
   if (config.llm === "bedrock" && !config.bedrock.modelId) {
     throw new Error("LLM=bedrock needs BEDROCK_MODEL_ID");
   }
-  if (config.languageMode === "detect" && !config.detectModel.endsWith("v1.5")) {
-    const missing = config.languages.filter((l) => !FLUX_V1_LANGUAGES.includes(l));
-    if (missing.length > 0) {
+  if (config.languageMode === "detect") {
+    const problem = pairProblem("Deepgram", config.detectModel, config.languages);
+    if (problem) {
       throw new Error(
-        `DETECT_SPEECH_MODEL=${config.detectModel} does not understand ${missing.join(", ")}. ` +
+        `DETECT_SPEECH_MODEL: ${problem}. ` +
           "Use LANGUAGE_MODE=menu, or a Flux v1.5 model if your Twilio account accepts it.",
       );
+    }
+    if (config.speechTrial.length > 0) throw new Error("SPEECH_TRIAL needs LANGUAGE_MODE=menu");
+  }
+  for (const { provider, model, names } of config.speechTrial) {
+    const problem = pairProblem(provider, model, config.languages);
+    if (problem) throw new Error(`SPEECH_TRIAL: ${problem}`);
+    if (names && config.speechHints.length === 0) {
+      throw new Error("SPEECH_TRIAL: +names needs SPEECH_HINTS");
     }
   }
 }

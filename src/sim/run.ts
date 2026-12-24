@@ -10,8 +10,9 @@ import { type App, startApp } from "../app.ts";
 import { type Env, loadConfig } from "../config.ts";
 import { FallbackClient } from "../llm/fallback.ts";
 import { ScriptedClient } from "../llm/scripted.ts";
-import type { LlmClient } from "../llm/types.ts";
+import type { LlmClient, LlmEvent, LlmRequest } from "../llm/types.ts";
 import { readLocaleFiles } from "../locales.ts";
+import { measure } from "../measure.ts";
 import { FakeOfficer } from "./officer.ts";
 import { FakePhone, type PhoneOptions } from "./phone.ts";
 
@@ -37,11 +38,24 @@ const locale = (id: string) => LOCALES.find((l) => l.id === id)!;
 const ACCESS_CODE = "simulated-visit";
 
 /** A model that never answers. */
-const stuck: LlmClient = {
+const stuck = {
   name: "stuck model",
-  async *stream(_, signal) {
+  timesAsked: 0,
+  async *stream(_: LlmRequest, signal: AbortSignal): AsyncGenerator<LlmEvent> {
+    stuck.timesAsked++;
     await sleep(60_000, undefined, { signal });
   },
+};
+
+/** The caller switches between these with key 8. */
+const TRIAL = {
+  SPEECH_TRIAL:
+    "Google/long,Deepgram/nova-3-general+names,Google/chirp_3+names,Deepgram/flux-general-multi-v1.5+names",
+  SPEECH_HINTS: "Venlo,Tilburg",
+  MEASURE: "true",
+  // Starting again without a backup must not count as a second call.
+  MAX_CALLS_AT_ONCE: "1",
+  MAX_CALLS_PER_DAY: "1",
 };
 
 const setups: Record<string, Setup> = {
@@ -52,6 +66,9 @@ const setups: Record<string, Setup> = {
     llm: new FallbackClient(stuck, new ScriptedClient(10), 100),
   },
   "All lines are busy": { env: { MAX_CALLS_AT_ONCE: "1" } },
+  "Trial call: four recognisers, then STOP": { env: TRIAL },
+  "Trial call: one recogniser is refused, another one breaks": { env: TRIAL },
+  "Trial call: Twilio wants no backup": { env: TRIAL },
 };
 
 const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
@@ -231,10 +248,9 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     await phone.hears(/Co się stało/);
     phone.say("W pokoju mieszka nas ośmiu i nie ma ogrzewania.");
     await phone.hears(/Gdzie to jest/);
-    const before = Date.now();
     phone.say("To jest w Tilburgu, dom należy do agencji.");
     await phone.hears(/ogrzewania.*Tilburgu.*zgadza/);
-    check("the next answer does not wait for the first model", Date.now() - before < 1_000);
+    check("the next answer does not wait for the first model", stuck.timesAsked === 1);
     phone.hangUp();
     await phone.ends();
   },
@@ -256,6 +272,84 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("the log says why", log.some((e) => e.type === "call.refused" && e.limit === "callsAtOnce"));
     third.hangUp();
     await third.ends();
+  },
+
+  async "Trial call: four recognisers, then STOP"({ app, officer, dial, check }) {
+    const phone = await dial({ direction: "outbound-api" });
+    await phone.hears(/po polsku/i);
+    phone.press("2");
+    await phone.hears(/Co się stało/);
+    phone.say("Od trzech tygodni nie dostaję wypłaty.");
+    await phone.hears(/Gdzie to jest/);
+    const rounds = [
+      [/^1, Google\.$/, "Google/long"],
+      [/^2, Deepgram\.$/, "Deepgram/nova-3-general+names"],
+      [/^3, Google\.$/, "Google/chirp_3+names"],
+      [/^4, Deepgram\.$/, "Deepgram/flux-general-multi-v1.5+names"],
+    ] as const;
+    for (const [number, name] of rounds) {
+      phone.press("8");
+      await phone.hears(number);
+      check(`${name} listens`, phone.recogniser === name);
+      // The answer to such a short sentence depends on the model, so any answer will do.
+      for (const text of ["To magazyn w Venlo.", "Mieszkam w Tilburgu.", "Firma nazywa się Northfield Packing."]) {
+        phone.say(text);
+        await phone.hears(/./);
+      }
+    }
+    phone.say("Co się teraz stanie z moim zgłoszeniem? Proszę opowiedzieć dokładnie, krok po kroku.");
+    await phone.hearsPartOf(/\w+ \w+/);
+    check("STOP is accepted", (await officer.stop(phone.callSid)) === 200);
+    check("the caller hears the emergency number", /zatrzymana.*112/.test(await phone.ends()));
+    const { answers, errors } = measure(app.line.recorder!.marks(phone.callSid));
+    const heardBy = answers.filter((a) => a.heard.includes("Venlo")).map((a) => a.by);
+    check("the report says who heard what", heardBy.join() === rounds.map(([, n]) => n.toLowerCase()).join());
+    check("there was no error", errors.length === 0);
+  },
+
+  async "Trial call: one recogniser is refused, another one breaks"({ app, officer, dial, check }) {
+    const phone = await dial({
+      direction: "outbound-api",
+      refuses: ["chirp_3"],
+      breaks: ["flux-general-multi-v1.5"],
+    });
+    phone.press("2");
+    await phone.hears(/Co się stało/);
+    phone.press("8");
+    await phone.hears(/^1, Google/);
+    phone.press("8");
+    await phone.hears(/^2, Deepgram/);
+    phone.press("8");
+    await phone.hears(/^3, error\.$/);
+    check("the one before goes on listening", phone.recogniser === "Deepgram/nova-3-general+names");
+    phone.press("8");
+    await phone.hears(/^4, Deepgram/);
+    check("the backup takes over", phone.recogniser.startsWith("Google/long"));
+    phone.say("To magazyn w Venlo, od trzech tygodni nie dostaję wypłaty.");
+    await phone.hears(/Gdzie to jest/);
+    const { answers } = measure(app.line.recorder!.marks(phone.callSid));
+    check("the report names the backup", answers.at(-1)?.by?.startsWith("google/long") === true);
+    check("STOP still works", (await officer.stop(phone.callSid)) === 200);
+    check("the caller hears the emergency number", /zatrzymana.*112/.test(await phone.ends()));
+  },
+
+  async "Trial call: Twilio wants no backup"({ dial, check }) {
+    const phone = await dial({
+      direction: "outbound-api",
+      refusesFailover: true,
+      breaks: ["nova-3-general"],
+    });
+    await phone.hears(/po polsku/i);
+    check("the call begins all the same", true);
+    phone.press("2");
+    await phone.hears(/Co się stało/);
+    phone.press("8");
+    await phone.hears(/^1, Google/);
+    check("the recognisers can be compared", phone.recogniser === "Google/long");
+    phone.press("8");
+    const twiml = await phone.ends();
+    check("a recogniser that breaks now ends the call", twiml.includes("<Hangup/>"));
+    check("the caller hears the emergency number", /pl-PL.*112/.test(twiml));
   },
 };
 

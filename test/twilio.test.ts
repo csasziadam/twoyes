@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { type Env, loadConfig } from "../src/config.ts";
-import { loadLocales } from "../src/locales.ts";
+import { Locales, loadLocales, readLocaleFiles } from "../src/locales.ts";
 import { parseFromTwilio, parseHandoff } from "../src/relay.ts";
 import { afterTwiml, dialledTwiml, startTwiml } from "../src/twiml.ts";
 
@@ -27,6 +27,53 @@ test("names to expect reach the speech recognition", () => {
   assert.doesNotMatch(startTwiml(config(), locales), /hints/);
 });
 
+const TRIAL = {
+  SPEECH_TRIAL: "Google/long, Deepgram/nova-3-general+names",
+  SPEECH_HINTS: "Venlo,Tilburg",
+};
+const INVALID = {
+  handoff: undefined,
+  emergencyNumber: "112",
+  sessionStatus: "failed",
+  errorCode: "64101",
+} as const;
+
+test("every language brings its own speech recognition", () => {
+  const files = readLocaleFiles(DIR);
+  const google = { transcriptionProvider: "Google", speechModel: "long" } as const;
+  const all = files.map((l) => (l.id === "pl" ? { ...l, ...google } : l));
+  const twiml = startTwiml(config(), new Locales(all, ["en", "pl"]));
+  assert.match(twiml, /<ConversationRelay [^>]*transcriptionProvider="Deepgram"/);
+  const polish = twiml.match(/<Language code="pl-PL"[^>]*>/)?.[0] ?? "";
+  assert.match(polish, /transcriptionProvider="Google" speechModel="long"/);
+});
+
+test("only a call that the line places itself can compare recognisers", () => {
+  const trial = startTwiml(config(TRIAL), locales, { outbound: true });
+  assert.match(trial, /<ConversationRelay [^>]*events="config-updated"/);
+  const measured = startTwiml(config({ ...TRIAL, MEASURE: "true" }), locales, { outbound: true });
+  assert.match(measured, /events="speaker-events config-updated"/);
+  const backup = trial.match(/<Failover>.*<\/Failover>/)?.[0] ?? "";
+  for (const code of ["en-GB", "pl-PL"]) {
+    assert.match(backup, new RegExp(`<Language code="${code}" transcriptionProvider="Google" speechModel="long"`));
+  }
+  assert.doesNotMatch(trial, /hints=/, "the first recogniser must not get the names by accident");
+
+  const incoming = startTwiml(config(TRIAL), locales);
+  assert.equal(incoming, startTwiml(config({ SPEECH_HINTS: TRIAL.SPEECH_HINTS }), locales));
+  assert.doesNotMatch(incoming, /Failover|config-updated/);
+});
+
+test("if Twilio refuses the settings of a trial, the call starts without them", () => {
+  const retry = afterTwiml(config(TRIAL), locales, { ...INVALID, outbound: true });
+  assert.match(retry, /<ConversationRelay [^>]*speechModel="nova-3-general"/);
+  assert.match(retry, /<Parameter name="outbound" value="true"/, "it is still a trial call");
+  assert.doesNotMatch(retry, /Failover|config-updated/);
+  const second = afterTwiml(config(TRIAL), locales, { ...INVALID, outbound: true, isRetry: true });
+  assert.doesNotMatch(second, /ConversationRelay/);
+  assert.doesNotMatch(afterTwiml(config(TRIAL), locales, INVALID), /ConversationRelay/);
+});
+
 test("detection asks for Flux and listens for all languages", () => {
   const twiml = startTwiml(config(DETECT), locales);
   assert.match(twiml, /transcriptionLanguage="multi"/);
@@ -35,16 +82,10 @@ test("detection asks for Flux and listens for all languages", () => {
 });
 
 test("if Twilio refuses the Flux model, the caller gets the menu, but only once", () => {
-  const refused = {
-    handoff: undefined,
-    emergencyNumber: "112",
-    sessionStatus: "failed",
-    errorCode: "64101",
-  } as const;
-  const retry = afterTwiml(config(DETECT), locales, refused);
+  const retry = afterTwiml(config(DETECT), locales, INVALID);
   assert.match(retry, /<ConversationRelay [^>]*speechModel="nova-3-general"/);
   assert.match(retry, /voice\/after\?retry=1/);
-  const second = afterTwiml(config(DETECT), locales, { ...refused, isRetry: true });
+  const second = afterTwiml(config(DETECT), locales, { ...INVALID, isRetry: true });
   assert.doesNotMatch(second, /ConversationRelay/);
   assert.match(second, /technical problem.*1 1 2.*<Hangup\/>/);
 });
@@ -117,6 +158,14 @@ test("unsafe or incomplete settings are refused at the start", () => {
   assert.throws(() => config({ LLM: "bedrock" }), /BEDROCK_MODEL_ID/);
   assert.throws(() => config({ ...DETECT, DETECT_SPEECH_MODEL: "flux" }), /understand pl/);
   assert.throws(() => config({ LANGUAGE_MODE: "guess" }), /LANGUAGE_MODE/);
+  const trial = (list: string, env: Env = {}) => () => config({ SPEECH_TRIAL: list, ...env });
+  assert.throws(trial("Google/telephony"), /Google telephony does not understand pl/);
+  assert.throws(trial("Deepgram/flux-general-multi"), /does not understand pl/);
+  assert.throws(trial("Google/nova-3-general"), /Google has no model "nova-3-general"/);
+  assert.throws(trial("Whisper/large"), /not a recogniser/);
+  assert.throws(trial("Deepgram/nova-3-general+names"), /needs SPEECH_HINTS/);
+  assert.throws(trial("Google/long", DETECT), /needs LANGUAGE_MODE=menu/);
+  assert.equal(trial("Google/long,Deepgram/flux-general-multi-v1.5")().speechTrial.length, 2);
   assert.throws(() => config({ BEDROCK_MODEL_FIELDS: "[1]" }), /JSON object/);
   assert.throws(() => config({ ...live, MAX_CALLS_PER_DAY: "0" }), /above zero/);
   assert.throws(() => config({ ...live, MAX_CALL_MS: "0" }), /above zero/);

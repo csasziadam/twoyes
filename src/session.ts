@@ -21,7 +21,15 @@ import {
 } from "./locales.ts";
 import type { DecisionLog } from "./log.ts";
 import { systemPrompt, TOOLS } from "./prompt.ts";
-import { callerOf, type FromTwilio, type Handoff, type SetupMessage, type ToTwilio } from "./relay.ts";
+import { type Recogniser, RECOGNISER_KEY } from "./recognition.ts";
+import {
+  callerOf,
+  type FromTwilio,
+  type Handoff,
+  type LanguageSettings,
+  type SetupMessage,
+  type ToTwilio,
+} from "./relay.ts";
 import { CATEGORIES, newId, type Report, reportText, type Store } from "./store.ts";
 import { isPhoneNumber } from "./limits.ts";
 import { containsAny, forSpeech, maskPhone, normalise, readAnswer } from "./text.ts";
@@ -40,6 +48,8 @@ export interface SessionDeps {
   detectLanguage: boolean;
   /** Names the speech recognition should expect, see `Config`. */
   speechHints: readonly string[];
+  /** Recognisers the caller can switch between. Empty except on a trial call. */
+  speechTrial: readonly Recogniser[];
   canTransfer: boolean;
   /** Gives the call to the visitor with this phone code. Missing if there is no test page. */
   claimTestCall: ((phoneCode: string) => boolean) | undefined;
@@ -137,6 +147,11 @@ export class CallSession {
   /** What the caller chose. Until then every language has its own default. */
   #voice: Voice | undefined;
   readonly #startedAt = Date.now();
+  /** Trial calls only: which recogniser listens. Before the first change it is the language's own. */
+  #recogniser = -1;
+  /** Twilio may still say that it refuses the last change of recogniser. */
+  #mayBeRefused = false;
+  #namesSent = false;
   /** The keys pressed after a star. */
   #code: string | undefined;
   #codeKeyAt = 0;
@@ -203,6 +218,7 @@ export class CallSession {
         break;
       case "error":
         console.error(`[${this.callSid}] Twilio reported: ${message.description}`);
+        if (this.#mayBeRefused) this.#onRecogniserRefused(message.description);
         break;
     }
   }
@@ -269,6 +285,7 @@ export class CallSession {
     const heardAt = performance.now();
     // Speech only reaches us when our own voice is quiet, so our guess can be corrected here.
     this.#heardAt = Date.now();
+    this.#mayBeRefused = false;
     this.#abandonTurn();
     this.#callerIsHere();
     this.#addLine("caller", text);
@@ -314,6 +331,11 @@ export class CallSession {
       this.#changeVoice();
       return;
     }
+    if (digit === RECOGNISER_KEY && this.#deps.speechTrial.length > 0) {
+      this.#addLine("caller", `[key ${digit}]`);
+      this.#nextRecogniser();
+      return;
+    }
     const waiting = this.#deps.brake.open(this.callSid);
     if (waiting?.state === "awaiting_caller") {
       if (digit !== "1" && digit !== "2") return;
@@ -341,6 +363,41 @@ export class CallSession {
     this.#emit({ type: "config", language });
     this.#say("newVoice");
     if (brake.open(this.callSid)?.state === "awaiting_caller") this.#say("yesOrNo");
+  }
+
+  /** Lets the next recogniser on the list listen, so that one trial call can compare them all. */
+  #nextRecogniser(): void {
+    const { speechTrial, speechHints } = this.#deps;
+    this.#abandonTurn();
+    this.#recogniser = (this.#recogniser + 1) % speechTrial.length;
+    const { provider, model, names } = speechTrial[this.#recogniser]!;
+    const settings: LanguageSettings = {
+      code: this.#locale.code,
+      transcriptionProvider: provider,
+      speechModel: model,
+    };
+    if (names) settings.hints = speechHints.join(",");
+    // Twilio keeps what is left out, so names that an earlier one got have to be taken back.
+    else if (this.#namesSent) settings.hints = "";
+    this.#namesSent ||= names;
+    this.#emit({ type: "config", language: settings });
+    this.#mayBeRefused = true;
+    this.#note(
+      `Recogniser ${this.#recogniser + 1}: ${provider} ${model}${names ? " with names" : ""}`,
+    );
+    this.#sayRecogniser(provider);
+  }
+
+  /** Twilio then keeps the one before. The next key press goes on to the next one all the same. */
+  #onRecogniserRefused(why: string): void {
+    this.#mayBeRefused = false;
+    this.#note(`Recogniser ${this.#recogniser + 1} was refused: ${why}`);
+    this.#sayRecogniser("error");
+  }
+
+  /** Only a tester hears this, so it is not in the locale files. The model does not learn of it. */
+  #sayRecogniser(what: string): void {
+    this.#speak(`${this.#recogniser + 1}, ${what}.`, { log: false });
   }
 
   /** A star and six digits connect the call to a visitor's test page. */
@@ -686,14 +743,20 @@ export class CallSession {
     key: PhraseKey,
     options: { interruptible?: boolean; locale?: Locale; log?: boolean } = {},
   ): void {
-    if (this.view.state !== "live") return;
     const locale = options.locale ?? this.#locale;
-    const text = phrase(locale, key, this.emergencyNumber);
+    this.#speak(phrase(locale, key, this.emergencyNumber), { ...options, locale });
+  }
+
+  #speak(
+    text: string,
+    options: { interruptible?: boolean; locale?: Locale; log?: boolean },
+  ): void {
+    if (this.view.state !== "live") return;
     this.#emit({
       type: "text",
       token: text,
       last: true,
-      lang: locale.code,
+      lang: (options.locale ?? this.#locale).code,
       ...(options.interruptible === false ? { interruptible: false } : {}),
     });
     this.#countSpeakingTime(text);
@@ -839,10 +902,13 @@ export class CallSession {
     }
     this.#languageChosen = true;
     this.#locale = locale;
+    // Twilio keeps a recogniser for each language, so the new one starts with its own.
+    if (isNew) this.#recogniser = -1;
     this.view.language = locale.name;
     // With detection, Twilio already listens for all languages at once.
     if (isNew && !this.#deps.detectLanguage) {
-      const hints = this.#deps.speechHints.join(",");
+      // On a trial call the names go only to the recognisers that are meant to know them.
+      const hints = this.#deps.speechTrial.length > 0 ? "" : this.#deps.speechHints.join(",");
       this.#emit({
         type: "language",
         ttsLanguage: locale.code,

@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { pairProblem, type Provider } from "./recognition.ts";
 import { fill } from "./text.ts";
 
 /** Every sentence the line says without a language model. All languages need all of them. */
@@ -78,7 +79,8 @@ export interface Locale {
    * STOP. Twilio lists no male one for Hungarian and Romanian.
    */
   sayVoices: { female: string; male?: string };
-  /** Deepgram model used when the language is chosen, not detected. */
+  /** Who listens when the language is chosen, not detected, and with which of their models. */
+  transcriptionProvider: Provider;
   speechModel: string;
   /** How to write each emergency number so that the voice reads it naturally. */
   spokenNumbers: Record<EmergencyNumber, string>;
@@ -137,6 +139,7 @@ const TEXT_FIELDS = [
   "code",
   "name",
   "digit",
+  "transcriptionProvider",
   "speechModel",
   "style",
 ] as const;
@@ -164,6 +167,8 @@ export function validateLocale(raw: unknown, source: string): Locale {
     }
   }
   if (problems.length > 0) throw new Error(`${source}: missing or empty ${problems.join(", ")}`);
+  const problem = pairProblem(locale.transcriptionProvider, locale.speechModel, [locale.id]);
+  if (problem) throw new Error(`${source}: ${problem}`);
   return locale;
 }
 

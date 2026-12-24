@@ -45,7 +45,7 @@ const SAVE = tool("save_report", {
 });
 const SEND = tool("request_send", { to: "authority" });
 
-function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
+function call(answers: Answer[] = [], env: Env = {}, from = "+310000678", outbound = false) {
   const dataDir = mkdtempSync(join(tmpdir(), "safeline-test-"));
   const config = loadConfig({ DATA_DIR: dataDir, MS_PER_CHARACTER: "0", ...env });
   const llm = new Puppet(answers);
@@ -64,7 +64,7 @@ function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
     },
   });
   const sent: ToTwilio[] = [];
-  const numbers = { from, to: "+310000567", outbound: false };
+  const numbers = { from, to: "+310000567", outbound };
   const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", ...numbers } as const;
   const session = line.startCall(setup, (message) => sent.push(message));
   sent.length = 0;
@@ -513,7 +513,7 @@ test("the caller can change the voice at any time, for every language", async ()
   assert.equal(c.approval()?.state, "awaiting_caller");
   c.sent.length = 0;
   await c.says("Could I have a woman's voice instead?");
-  assert.equal(voices()?.[0]?.voice, list[0]!.voices.female);
+  assert.equal([voices()].flat()[0]?.voice, list[0]!.voices.female);
   assert.match(c.speech(), /this voice.*Say yes or no/, "the open question is asked again");
   assert.equal(c.approval()?.state, "awaiting_caller", "changing the voice is not an answer");
   c.line.close();
@@ -531,4 +531,68 @@ test("in an emergency a new language brings the number again, not an offer of vo
   assert.match(c.speech(), /<language>.*call 1 1 2 now/, "also when the model switches");
   assert.doesNotMatch(c.speech(), /press 9/);
   c.line.close();
+});
+
+const TRIAL = {
+  SPEECH_TRIAL: "Google/long,Deepgram/nova-3-general+names",
+  SPEECH_HINTS: "Venlo,Tilburg",
+};
+
+test("on a trial call, key 8 lets the next recogniser listen", async () => {
+  const c = call([["Where is it?"]], TRIAL, "+310000678", true);
+  const changes = () => c.sent.flatMap((m) => (m.type === "config" ? [m.language] : []));
+  c.press("2");
+  assert.ok(c.sent.every((m) => !("hints" in m)), "the names wait for their recogniser");
+  c.sent.length = 0;
+  c.press("8");
+  assert.equal(c.speech(), "<config>1, Google.");
+  c.press("8");
+  assert.match(c.speech(), /2, Deepgram\.$/);
+  c.press("8");
+  assert.match(c.speech(), /1, Google\.$/, "after the last one it begins again");
+  const google = { code: "pl-PL", transcriptionProvider: "Google", speechModel: "long" };
+  assert.deepEqual(changes(), [
+    google,
+    { code: "pl-PL", transcriptionProvider: "Deepgram", speechModel: "nova-3-general", hints: "Venlo,Tilburg" },
+    { ...google, hints: "" },
+  ]);
+
+  await c.says("W pokoju jest zimno.", "pl-PL");
+  assert.doesNotMatch(JSON.stringify(c.llm.requests[0]?.messages), /Google|key 8/);
+  const notes = c.session.view.transcript.filter((line) => line.who === "note");
+  assert.ok(notes.some(({ text }) => text === "Recogniser 2: Deepgram nova-3-general with names"));
+  c.sent.length = 0;
+  c.press("1");
+  c.press("8");
+  assert.match(c.speech(), /1, Google\.$/, "another language starts at the top of the list");
+  assert.equal([changes()[0]].flat()[0]?.code, "en-GB");
+  c.line.close();
+});
+
+test("a recogniser that Twilio refuses is named, and the next key goes on", async () => {
+  const c = call([["Okay."]], TRIAL, "+310000678", true);
+  const refuse = () => c.session.handle({ type: "error", description: "Invalid combination" });
+  refuse();
+  assert.equal(c.speech(), "", "nothing was asked for yet");
+  c.press("8");
+  refuse();
+  assert.match(c.speech(), /1, Google\.1, error\.$/);
+  c.press("8");
+  assert.match(c.speech(), /2, Deepgram\.$/);
+  await c.says("It is in Venlo.");
+  c.sent.length = 0;
+  refuse();
+  assert.equal(c.speech(), "", "a later error has nothing to do with it");
+  c.line.close();
+});
+
+test("a caller cannot change the recogniser", () => {
+  const c = call([], TRIAL);
+  c.press("8");
+  assert.equal(c.speech(), "");
+  const without = call([], {}, "+310000678", true);
+  without.press("8");
+  assert.equal(without.speech(), "", "nor can the person we call, without the setting");
+  c.line.close();
+  without.line.close();
 });

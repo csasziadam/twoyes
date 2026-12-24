@@ -55,10 +55,19 @@ export type FromTwilio =
   | DtmfMessage
   | ErrorMessage;
 
+/** Settings of one language. Twilio keeps every setting that is left out. */
+export interface LanguageSettings {
+  code: string;
+  voice?: string;
+  transcriptionProvider?: string;
+  speechModel?: string;
+  hints?: string;
+}
+
 export type ToTwilio =
   | { type: "text"; token: string; last: boolean; lang: string; interruptible?: boolean }
   | { type: "language"; ttsLanguage: string; transcriptionLanguage: string; hints?: string }
-  | { type: "config"; language: { code: string; voice: string }[] }
+  | { type: "config"; language: LanguageSettings | LanguageSettings[] }
   | { type: "end"; handoffData: string };
 
 /** Why the session ended. Travels through Twilio and comes back on the <Connect> action URL. */
