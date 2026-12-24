@@ -6,8 +6,8 @@ person on duty says yes, and that person can stop any call with one button.
 
 Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude on Amazon Bedrock.
 
-**Status:** a prototype. It has held three real phone calls, in English and Polish, all of them with
-its developer. Hungarian and Dutch have only been tested on a simulated phone so far.
+**Status:** a prototype. It has held four real phone calls in English, Polish, Hungarian and Dutch, all
+of them with its developer. In the fourth one the first real text message was approved and delivered.
 
 ## What a call is like
 
@@ -124,7 +124,8 @@ stayed here.
 
 The person on duty sees the text and the address before they decide. Each message is handed over
 once and never again by itself. "Sent" means that Twilio accepted it, not that somebody has read it.
-Twilio Email needs an authenticated sender domain. E-mail has not been tried with a real account yet.
+Twilio Email needs an authenticated sender domain. Unlike text messages, e-mail has not been tried
+with a real account yet.
 
 ### Let the line call you
 
