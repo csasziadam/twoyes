@@ -96,6 +96,7 @@ export class FakePhone {
   /** What takes over if a recogniser fails. That happens once in a call. */
   readonly #backups = new Map<string, LanguageSettings>();
   #reportsChanges = false;
+  #reportsSpeakers = false;
   #errorCode: string | undefined;
   #sentence = "";
   #read = 0;
@@ -122,7 +123,17 @@ export class FakePhone {
 
   say(text: string, lang = this.listensFor): void {
     this.#add({ who: "caller", text, lang, interruptible: true });
+    this.beginsToTalk();
+    this.stopsTalking();
     this.#send({ type: "prompt", voicePrompt: text, lang, last: true });
+  }
+
+  beginsToTalk(): void {
+    this.#reportSpeaker("on");
+  }
+
+  stopsTalking(): void {
+    this.#reportSpeaker("off");
   }
 
   /** One key, or several one after another. */
@@ -222,6 +233,7 @@ export class FakePhone {
     const { url = "", events = "", ...relay } = attributesOf(twiml, "ConversationRelay");
     this.listensFor = relay.transcriptionLanguage ?? "";
     this.#reportsChanges = events.split(" ").includes("config-updated");
+    this.#reportsSpeakers = events.split(" ").includes("speaker-events");
     const [languages = "", backups = ""] = twiml.split("<Failover>");
     for (const [settings, part] of [
       [this.#languages, languages],
@@ -326,6 +338,10 @@ export class FakePhone {
     Object.assign(this.#settings(change.code), change);
     if (!this.#reportsChanges || change.code !== this.listensFor) return;
     this.#send({ type: "info", name: "configUpdated", value: { language: [change] } });
+  }
+
+  #reportSpeaker(value: "on" | "off"): void {
+    if (this.#reportsSpeakers) this.#send({ type: "info", name: "clientSpeaking", value });
   }
 
   #redirect(twiml: string): void {

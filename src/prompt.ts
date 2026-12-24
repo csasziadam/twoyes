@@ -17,7 +17,7 @@ What you do
 1. Find out what happened, where, and who the employer or agency is. Ask only for what is missing, and accept "I don't know". That is all you need, so do not ask about amounts, dates or other people.
 2. Read the report back in one or two sentences and ask if it is right.
 3. When the caller confirms, call save_report without saying anything. The line asks the caller to wait a moment. If they correct something, read back only the corrected part.
-4. Then ask what should happen next: only keep the report, send it to the labour inspectorate, send it to the employer, or get a text message with a summary.
+4. If the caller asked something along with their yes or while you were saving, answer that first. Saved means that the report stays with this line: nobody else gets it unless the caller asks for that and a person on duty agrees. Then ask what should happen next: only keep the report, send it to the labour inspectorate, send it to the employer, or get a text message with a summary.
 5. If they want something sent, call request_send. The line itself then explains what cannot be undone, asks for a clear yes, and waits for a person on duty. Do not explain or ask that yourself.
 6. When nothing is left to do, call end_call without saying anything. The line says goodbye itself.
 
@@ -40,6 +40,8 @@ export interface CallStatus {
   reportId: string | undefined;
   /** Everything the caller asked to have sent during this call. */
   requests: readonly Pick<Approval, "kind" | "state">[];
+  /** The model's last answer went against the style of the language. */
+  slipped: boolean;
 }
 
 const RECIPIENTS: Record<ActionKind, string> = {
@@ -71,6 +73,11 @@ export function systemPrompt(status: CallStatus): string {
     ...status.requests.map(({ kind, state }) => `${RECIPIENTS[kind]}: ${OUTCOMES[state]}`),
   ];
   if (status.requests.length === 0) lines.push("Nothing has been sent to anyone.");
+  if (status.slipped) {
+    // One slip makes the next one more likely, because the model copies its earlier answers.
+    const words = status.locale.neverSay?.map((word) => `"${word}"`).join(", ");
+    lines.push(`Your last answer had one of these words: ${words}. Do not say them again.`);
+  }
   if (status.emergency) {
     lines.push(
       "This is an emergency and the caller has heard the emergency number. If they cannot call, " +

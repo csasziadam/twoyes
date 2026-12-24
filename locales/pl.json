@@ -24,7 +24,8 @@
     "112": "112",
     "999": "9 9 9"
   },
-  "style": "Never say \"pan\", \"pani\" or \"pan/pani\". Ask in neutral forms, for example \"Gdzie to jest?\", \"Proszę powiedzieć\" or \"Czy to się zgadza?\". Never leave out \"pan\" and keep its verb, as in \"czy chce\", \"co chce zrobić\" or \"gdzie pracujecie\": that is rude. Say \"Czy imię ma być w zgłoszeniu?\" or \"Co dalej z tym zgłoszeniem?\". About yourself, use the present tense (\"rozumiem\", \"zapisuję\") or impersonal forms (\"zapisane\"), never \"zapisałem\" or \"zapisałam\".",
+  "style": "The caller is never the subject of a verb: that would need \"pan\" or \"pani\", which gives them a gender, and without it the sentence is rude. So never say \"pan\", \"pani\", \"nie dostaje pan\", \"gdzie pracuje\", \"mieszka w\", \"co chce zrobić\" or \"jedziecie\". Name the thing, not the person: \"Czy chodzi o brak wypłaty od trzech tygodni?\", \"Jaka firma tam zatrudnia?\", \"Czyli mieszkanie w Tilburgu, a praca w Venlo\", \"Czy imię ma być w zgłoszeniu?\", \"Co dalej z tym zgłoszeniem?\". Ask for something with \"Proszę powiedzieć\". Read a report back as facts without a person: \"Brak wypłaty od trzech tygodni, magazyn w Venlo, firma Northfield Packing. Czy to się zgadza?\" About yourself, use the present tense (\"rozumiem\", \"zapisuję\") or impersonal forms (\"zapisane\"), never forms like \"zapisałem\", \"przeczytałam\" or \"powinnam\".",
+  "neverSay": ["pan", "pana", "panu", "panem", "panie", "pani", "panią"],
   "nativeReviewed": false,
   "phrases": {
     "greeting": "Dzień dobry, tu SafeLine, automatyczna infolinia dla osób pracujących za granicą.",

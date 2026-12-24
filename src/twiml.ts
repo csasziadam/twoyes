@@ -71,10 +71,8 @@ export function startTwiml(
   if (!detect && !trial && config.speechHints.length > 0) {
     attributes.hints = config.speechHints.join(",");
   }
-  const events = [];
-  if (config.measure) events.push("speaker-events");
-  if (trial && !isRetry) events.push("config-updated");
-  if (events.length > 0) attributes.events = events.join(" ");
+  // The speaker events tell us when the caller goes on talking after a pause.
+  attributes.events = trial && !isRetry ? "speaker-events config-updated" : "speaker-events";
 
   const relay = connect.conversationRelay(attributes as unknown as RelayAttributes);
   for (const locale of locales.list) {

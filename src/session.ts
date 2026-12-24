@@ -4,6 +4,7 @@
  * The language model only ever talks and asks for tools. Danger, consent, approval and STOP
  * are decided by the code in this file, never by the model.
  */
+import { setTimeout as sleep } from "node:timers/promises";
 import { type ActionKind, ACTION_KINDS, type Approval, type Brake } from "./brake.ts";
 import type { Timings } from "./config.ts";
 import type { CallControl } from "./control.ts";
@@ -89,6 +90,8 @@ interface Turn {
   /** The part of it that the conversation history does not hold yet. */
   unsaved: string;
   abandoned: boolean;
+  /** The caller has confirmed the report and the model is writing it down. */
+  saving: boolean;
 }
 
 interface ToolOutcome {
@@ -102,6 +105,10 @@ const MAX_STEPS = 4;
 const MAX_UNCLEAR_ANSWERS = 3;
 const MAX_WORDS_TO_PICK_LANGUAGE = 3;
 const MODEL_TIMEOUT_MS = 12_000;
+/** Twilio sends the words at once when the caller stops talking. After this long there are none. */
+const NO_WORDS_MS = 250;
+/** The longest that an answer waits for a caller who goes on talking. */
+const MAX_TALKING_MS = 5_000;
 const MAX_CODE_TRIES = 3;
 /** After a pause this long, a key is no longer part of a phone code. */
 const CODE_PAUSE_MS = 5_000;
@@ -130,6 +137,12 @@ export class CallSession {
   #locale: Locale;
   #languageChosen = false;
   #turn: Turn | undefined;
+  /** What the caller said while their report was being saved. */
+  #heardWhileSaving: string[] = [];
+  /** Until then the caller is probably still talking, and we do not begin an answer. */
+  #talkingUntil = 0;
+  /** The last answer had a word that this language must not use. */
+  #slipped = false;
   /** Fixed sentences that arrived while the model was talking. */
   #queued: PhraseKey[] = [];
   #unclearAnswers = 0;
@@ -216,6 +229,9 @@ export class CallSession {
       case "interrupt":
         this.#onInterrupt(message.utteranceUntilInterrupt.trim());
         break;
+      case "caller-talking":
+        this.#talkingUntil = Date.now() + (message.on ? MAX_TALKING_MS : NO_WORDS_MS);
+        break;
       case "error":
         console.error(`[${this.callSid}] Twilio reported: ${message.description}`);
         if (this.#mayBeRefused) this.#onRecogniserRefused(message.description);
@@ -285,9 +301,15 @@ export class CallSession {
     const heardAt = performance.now();
     // Speech only reaches us when our own voice is quiet, so our guess can be corrected here.
     this.#heardAt = Date.now();
+    this.#talkingUntil = 0;
     this.#mayBeRefused = false;
-    this.#abandonTurn();
     this.#callerIsHere();
+    if (this.#turn?.saving && this.#canWaitForSaving(text)) {
+      this.#addLine("caller", text);
+      this.#heardWhileSaving.push(text);
+      return;
+    }
+    this.#abandonTurn();
     this.#addLine("caller", text);
     this.#history.push({ role: "caller", text });
     if (this.#deps.detectLanguage) this.#useLanguage(this.#deps.locales.byTag(lang));
@@ -316,6 +338,13 @@ export class CallSession {
       return;
     }
     void this.#answer(heardAt);
+  }
+
+  /** Words after the yes must not undo the saving. A correction still counts: it is saved next. */
+  #canWaitForSaving(text: string): boolean {
+    if (!this.view.emergency && soundsLikeDanger(text, this.#locale, this.#english)) return false;
+    if (containsAny(text, this.#locale.human) || containsAny(text, this.#english.human)) return false;
+    return this.#deps.brake.open(this.callSid)?.state !== "awaiting_caller";
   }
 
   #onKey(digit: string): void {
@@ -430,6 +459,10 @@ export class CallSession {
   #onInterrupt(heard: string): void {
     this.#callerIsHere();
     this.#heardAt = Date.now();
+    if (this.#turn?.saving) {
+      this.#cutShort(this.#turn, heard);
+      return;
+    }
     if (this.#turn) {
       this.#abandonTurn(heard);
       return;
@@ -475,6 +508,7 @@ export class CallSession {
       spoken: "",
       unsaved: "",
       abandoned: false,
+      saving: false,
     };
     this.#turn = turn;
     const signal = AbortSignal.any([
@@ -504,7 +538,9 @@ export class CallSession {
           let text: string;
           if (event.type === "text") {
             text = event.text;
-          } else if (event.name === "save_report" && !turn.unsaved) {
+          } else if (event.name === "save_report") {
+            turn.saving = true;
+            if (turn.unsaved || this.#isCallerTalking()) continue;
             // Saving takes the model a few seconds. Do not leave the caller in silence.
             text = phrase(this.#locale, "oneMoment", this.emergencyNumber);
           } else {
@@ -512,6 +548,12 @@ export class CallSession {
           }
           let token = forSpeech(text);
           if (!token) continue;
+          // After a pause the caller may go on. Then the words that follow need a new answer, and
+          // Twilio would still speak the beginning of this one.
+          while (!turn.spoken && this.#isCallerTalking()) {
+            await sleep(25);
+            if (turn.abandoned) return;
+          }
           if (turn.spoken && !turn.unsaved) token = ` ${token}`;
           if (!measured) {
             measured = true;
@@ -539,6 +581,8 @@ export class CallSession {
           results.push({ id: call.id, text: result, isError });
           if (then) followUps.push(then);
         }
+        turn.saving = false;
+        this.#rememberWhatCameLater();
         if (followUps.length > 0) {
           // The line takes over with its own words.
           this.#finishTurn(turn);
@@ -554,6 +598,7 @@ export class CallSession {
       if (turn.abandoned) return;
       console.error(`[${this.callSid}] ${this.#deps.llm.name}: ${error}`);
       if (turn.unsaved) this.#history.push({ role: "agent", text: turn.unsaved.trim() });
+      this.#rememberWhatCameLater();
       this.#finishTurn(turn);
       this.#onModelFailure();
     }
@@ -679,6 +724,7 @@ export class CallSession {
 
       case "end_call":
         if (this.view.emergency) return refuse("Never hang up during an emergency.");
+        if (this.#heardWhileSaving.length > 0) return refuse("The caller went on talking. Answer them first.");
         return { result: "Saying goodbye.", then: () => this.#sayGoodbye() };
 
       default:
@@ -774,6 +820,7 @@ export class CallSession {
   #finishTurn(turn: Turn): void {
     if (this.#turn !== turn) return;
     this.#turn = undefined;
+    this.#slipped = this.#hasSlip(turn);
     if (turn.spoken) {
       this.#emit({ type: "text", token: "", last: true, lang: this.#locale.code });
       this.#addLine("agent", turn.spoken.trim());
@@ -782,12 +829,31 @@ export class CallSession {
     for (const key of this.#queued.splice(0)) this.#say(key);
   }
 
+  #isCallerTalking(): boolean {
+    return Date.now() < this.#talkingUntil;
+  }
+
+  /** The caller spoke while the model was saving. Now that this is done, their words come next. */
+  #rememberWhatCameLater(): void {
+    for (const text of this.#heardWhileSaving.splice(0)) this.#history.push({ role: "caller", text });
+  }
+
+  /** The caller cut off what we said, but the work behind it goes on. */
+  #cutShort(turn: Turn, heard: string): void {
+    if (!turn.spoken) return;
+    this.#emit({ type: "text", token: "", last: true, lang: this.#locale.code });
+    this.#addLine("agent", `${heard || turn.spoken.trim()} —`);
+    turn.spoken = "";
+    turn.unsaved = heard;
+  }
+
   #abandonTurn(heard?: string): void {
     const turn = this.#turn;
     if (!turn) return;
     this.#turn = undefined;
     turn.abandoned = true;
     turn.controller.abort();
+    this.#slipped ||= this.#hasSlip(turn);
     const wholeAnswer = turn.unsaved === turn.spoken;
     if (turn.spoken) {
       this.#emit({ type: "text", token: "", last: true, lang: this.#locale.code });
@@ -795,6 +861,7 @@ export class CallSession {
     }
     const unsaved = (wholeAnswer && heard ? heard : turn.unsaved).trim();
     if (unsaved) this.#history.push({ role: "agent", text: unsaved });
+    this.#rememberWhatCameLater();
     for (const key of this.#queued.splice(0)) this.#say(key);
   }
 
@@ -927,7 +994,12 @@ export class CallSession {
       emergency: this.view.emergency,
       reportId: this.view.report?.id,
       requests,
+      slipped: this.#slipped,
     });
+  }
+
+  #hasSlip({ spoken }: Turn): boolean {
+    return containsAny(spoken, this.#locale.neverSay ?? []);
   }
 
   #countSpeakingTime(text: string): void {

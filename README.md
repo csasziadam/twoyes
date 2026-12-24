@@ -21,6 +21,9 @@ The caller can interrupt at any time, except while hearing the emergency number 
 undone. Key 0 always asks for a person. Key 9 switches between a female and a male voice, and asking
 for one works too.
 
+If the caller pauses in the middle of a sentence, SafeLine waits for the rest before it answers. What
+they say while their report is being saved is answered right after, and the report is saved once.
+
 SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
 the number in `DUTY_PHONE`.
 

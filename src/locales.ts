@@ -86,6 +86,8 @@ export interface Locale {
   spokenNumbers: Record<EmergencyNumber, string>;
   /** How the language model should address the caller in this language. */
   style: string;
+  /** Words that go against the style. If the model says one, it is reminded before its next answer. */
+  neverSay?: string[];
   /** Has a native speaker checked the fixed sentences? */
   nativeReviewed: boolean;
   phrases: Record<PhraseKey, string>;

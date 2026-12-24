@@ -43,6 +43,15 @@ export interface DtmfMessage {
   digit: string;
 }
 
+/**
+ * One of Twilio's speaker events: the caller begins or ends to talk. The documentation names these
+ * events but does not show them. This is how they looked on three real calls.
+ */
+export interface CallerTalkingMessage {
+  type: "caller-talking";
+  on: boolean;
+}
+
 export interface ErrorMessage {
   type: "error";
   description: string;
@@ -53,6 +62,7 @@ export type FromTwilio =
   | PromptMessage
   | InterruptMessage
   | DtmfMessage
+  | CallerTalkingMessage
   | ErrorMessage;
 
 /** Settings of one language. Twilio keeps every setting that is left out. */
@@ -127,6 +137,9 @@ export function parseFromTwilio(raw: string): FromTwilio | undefined {
       };
     case "dtmf":
       return { type: "dtmf", digit: text(data.digit) };
+    case "info":
+      if (data.name !== "clientSpeaking") return undefined;
+      return { type: "caller-talking", on: data.value === "on" };
     case "error":
       return { type: "error", description: text(data.description) };
     default:

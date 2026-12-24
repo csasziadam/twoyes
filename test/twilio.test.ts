@@ -17,6 +17,7 @@ test("an incoming call is connected to our WebSocket", () => {
   assert.match(twiml, /<Connect action="https:\/\/line\.example\.com\/voice\/after" method="POST">/);
   assert.match(twiml, /<ConversationRelay [^>]*url="wss:\/\/line\.example\.com\/relay"/);
   assert.match(twiml, /dtmfDetection="true"/);
+  assert.match(twiml, /events="speaker-events"/);
   assert.match(twiml, /transcriptionLanguage="en-GB"/);
   assert.match(twiml, /<Language code="pl-PL"[^>]*voice="Bz1e1clEKwgN71Vx7cxj-v4"/);
 });
@@ -50,9 +51,7 @@ test("every language brings its own speech recognition", () => {
 
 test("only a call that the line places itself can compare recognisers", () => {
   const trial = startTwiml(config(TRIAL), locales, { outbound: true });
-  assert.match(trial, /<ConversationRelay [^>]*events="config-updated"/);
-  const measured = startTwiml(config({ ...TRIAL, MEASURE: "true" }), locales, { outbound: true });
-  assert.match(measured, /events="speaker-events config-updated"/);
+  assert.match(trial, /<ConversationRelay [^>]*events="speaker-events config-updated"/);
   const backup = trial.match(/<Failover>.*<\/Failover>/)?.[0] ?? "";
   for (const code of ["en-GB", "pl-PL"]) {
     assert.match(backup, new RegExp(`<Language code="${code}" transcriptionProvider="Google" speechModel="long"`));
@@ -136,6 +135,9 @@ test("messages from Twilio are read, anything else is ignored", () => {
     parseFromTwilio('{"type":"prompt","voicePrompt":"Hi","lang":"en-GB","last":true}'),
     { type: "prompt", voicePrompt: "Hi", lang: "en-GB", last: true },
   );
+  const talking = '{"type":"info","name":"clientSpeaking","value":"on"}';
+  assert.deepEqual(parseFromTwilio(talking), { type: "caller-talking", on: true });
+  assert.equal(parseFromTwilio(talking.replace("client", "agent")), undefined);
   for (const bad of ["", "null", "[]", '{"type":"setup"}', '{"type":"new"}', "{"]) {
     assert.equal(parseFromTwilio(bad), undefined, bad);
   }

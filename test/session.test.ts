@@ -156,7 +156,7 @@ test("the model is told how to address the caller in the language of the call", 
   const c = call([["Dobrze."]]);
   c.press("2");
   await c.says("Nie ma ogrzewania.", "pl-PL");
-  assert.match(c.llm.requests[0]?.system ?? "", /Speak Polish\. Never say "pan"/);
+  assert.match(c.llm.requests[0]?.system ?? "", /Speak Polish\. .*never say "pan"/);
   c.line.close();
 });
 
@@ -595,4 +595,95 @@ test("a caller cannot change the recogniser", () => {
   assert.equal(without.speech(), "", "nor can the person we call, without the setting");
   c.line.close();
   without.line.close();
+});
+
+const START_SAVING: LlmEvent = { type: "tool-start", name: "save_report" };
+const talking = (on: boolean) => ({ type: "caller-talking", on }) as const;
+
+test("a report is saved once, although the caller goes on talking", async () => {
+  const c = call([["Is that right?"], [START_SAVING, 40, SAVE], ["It is saved. ", "Shall I send it?"]]);
+  await c.says("I was not paid.");
+  c.sent.length = 0;
+  await c.says("Yes. And what happens now?");
+  assert.match(c.speech(), /^Okay, one moment\.$/);
+  c.session.handle(talking(true));
+  c.session.handle({
+    type: "interrupt",
+    utteranceUntilInterrupt: "Okay, one",
+    durationUntilInterruptMs: 300,
+  });
+  c.session.handle(talking(false));
+  await c.says("Please tell me.");
+  await c.says("Step by step.");
+  await sleep(60);
+  assert.equal(c.speech().match(/one moment/g)?.length, 1, "it asks for a moment only once");
+  assert.match(c.speech(), /It is saved\. Shall I send it\?$/);
+  assert.equal(c.llm.requests.length, 3, "nothing is started again");
+  assert.equal(c.log().filter((type) => type === "report.saved").length, 1);
+  assert.deepEqual(
+    c.llm.requests[2]?.messages.slice(-4).map((m) => (m.role === "tools" ? m.role : m.text)),
+    ["Okay, one", "tools", "Please tell me.", "Step by step."],
+  );
+  c.line.close();
+});
+
+test("danger and the wish for a person do not wait until a report is saved", async () => {
+  const c = call([[START_SAVING, 100, SAVE], ["Okay."], [START_SAVING, 100, SAVE]]);
+  await c.says("Yes, that is right.");
+  await c.says("Help, there is a fire!");
+  assert.match(c.speech(), /call 1 1 2 now/);
+  c.line.close();
+  const d = call([[START_SAVING, 100, SAVE]]);
+  await d.says("Yes, that is right.");
+  await d.says("I want to speak to a person.");
+  assert.equal(d.session.view.wantsPerson, true);
+  assert.equal(d.log().includes("report.saved"), false);
+  d.line.close();
+});
+
+test("no answer begins while the caller goes on after a pause", async () => {
+  const c = call([[10, "I see, you"], ["In Tilburg. ", "And who do you work for?"]]);
+  await c.says("I live in");
+  c.session.handle(talking(true));
+  await sleep(40);
+  assert.equal(c.speech(), "", "Twilio would speak the beginning of an answer that is dropped");
+  c.session.handle(talking(false));
+  await c.says("Tilburg.");
+  assert.equal(c.speech(), "In Tilburg. And who do you work for?");
+  assert.deepEqual(c.llm.requests[1]?.messages, [
+    { role: "caller", text: "I live in" },
+    { role: "caller", text: "Tilburg." },
+  ]);
+  c.line.close();
+});
+
+test("after a cough the answer comes all the same", async () => {
+  const c = call([[10, "Where is it?"]]);
+  await c.says("My room is cold.");
+  c.session.handle(talking(true));
+  c.session.handle(talking(false));
+  await sleep(100);
+  assert.equal(c.speech(), "");
+  await sleep(300);
+  assert.equal(c.speech(), "Where is it?");
+  c.line.close();
+});
+
+test("after a word that the language must not use, the model is reminded once", async () => {
+  const c = call([["Gdzie pan mieszka?"], ["Czyli mieszkanie w Venlo."], ["Dobrze."]]);
+  c.press("2");
+  const reminded = (n: number) => /Your last answer had one of these words: "pan"/.test(c.llm.requests[n]!.system);
+  for (const text of ["Nie mam ogrzewania.", "W Venlo.", "Tak."]) await c.says(text, "pl-PL");
+  assert.deepEqual([reminded(0), reminded(1), reminded(2)], [false, true, false]);
+  c.line.close();
+});
+
+test("the line does not hang up on somebody who went on talking while it was saving", async () => {
+  const c = call([[START_SAVING, 40, SAVE, tool("end_call")], ["Yes, what is it?"]]);
+  await c.says("Yes, that is right.");
+  await c.says("One more thing.");
+  await sleep(60);
+  assert.match(c.speech(), /Yes, what is it\?$/);
+  assert.equal(c.log().filter((type) => type === "report.saved").length, 1);
+  c.line.close();
 });
