@@ -12,7 +12,7 @@ import {
   phrase,
   type Voice,
 } from "./locales.ts";
-import type { Handoff } from "./relay.ts";
+import { type Handoff, OUTBOUND } from "./relay.ts";
 
 type VoiceResponse = InstanceType<typeof twilio.twiml.VoiceResponse>;
 type RelayAttributes = NonNullable<
@@ -23,8 +23,12 @@ export function relayUrl(publicUrl: string): string {
   return `${publicUrl.replace(/^http/, "ws")}/relay`;
 }
 
-/** Answers an incoming call by handing it to our WebSocket. */
-export function startTwiml(config: Config, locales: Locales, isRetry = false): string {
+/** Hands a call to our WebSocket. */
+export function startTwiml(
+  config: Config,
+  locales: Locales,
+  { isRetry = false, outbound = false } = {},
+): string {
   const response = new twilio.twiml.VoiceResponse();
   const connect = response.connect({
     action: `${config.publicUrl}/voice/after${isRetry ? "?retry=1" : ""}`,
@@ -53,6 +57,7 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
   };
   // Flux has its own turn detection, Twilio's does not apply to it.
   if (!detect && config.turnDetection) attributes.turnDetection = "true";
+  if (config.measure) attributes.events = "speaker-events";
 
   const relay = connect.conversationRelay(attributes as unknown as RelayAttributes);
   for (const locale of locales.list) {
@@ -64,6 +69,7 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
       ...(detect ? {} : { transcriptionProvider: "Deepgram", speechModel: locale.speechModel }),
     });
   }
+  if (outbound) relay.parameter({ name: OUTBOUND, value: "true" });
   return response.toString();
 }
 
@@ -100,6 +106,7 @@ export interface AfterCall {
   sessionStatus?: string | undefined;
   errorCode?: string | undefined;
   isRetry?: boolean;
+  outbound?: boolean;
 }
 
 /** What Twilio does once the relay session is over. */
@@ -112,7 +119,7 @@ export function afterTwiml(config: Config, locales: Locales, call: AfterCall): s
     !call.isRetry &&
     !handoff
   ) {
-    return startTwiml(config, locales, true);
+    return startTwiml(config, locales, { isRetry: true, outbound: call.outbound ?? false });
   }
 
   const response = new twilio.twiml.VoiceResponse();

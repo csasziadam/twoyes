@@ -12,6 +12,7 @@
     "start": "node src/main.ts",
     "demo": "node src/sim/demo.ts",
     "call": "node src/sim/call.ts",
+    "callme": "node --env-file=.env src/callme.ts",
     "sim": "node src/sim/run.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",

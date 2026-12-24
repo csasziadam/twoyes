@@ -50,7 +50,8 @@ function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
   const cut: string[] = [];
   const line = new Line(config, { llm, control: { hangUp: async (sid) => void cut.push(sid) } });
   const sent: ToTwilio[] = [];
-  const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", from, to: "+310000567" } as const;
+  const numbers = { from, to: "+310000567", outbound: false };
+  const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", ...numbers } as const;
   const session = line.startCall(setup, (message) => sent.push(message));
   sent.length = 0;
   const speech = () => sent.map((m) => (m.type === "text" ? m.token : `<${m.type}>`)).join("");

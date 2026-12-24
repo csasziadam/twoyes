@@ -136,7 +136,7 @@ test("a call that was stopped cannot come back", async () => {
       body: new URLSearchParams({ CallSid: phone.callSid, SessionStatus: "failed" }),
     });
     assert.match(await response.text(), /has stopped this call/);
-    const setup = { type: "setup", sessionId: "VX2", callSid: phone.callSid, from: "", to: "" } as const;
+    const setup = { type: "setup", sessionId: "VX2", callSid: phone.callSid, from: "", to: "", outbound: false } as const;
     assert.throws(() => app.line.startCall(setup, () => {}), /already has a session/);
   } finally {
     await app.close();

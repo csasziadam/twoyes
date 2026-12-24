@@ -18,6 +18,8 @@ export interface PhoneLine {
 export interface PhoneOptions {
   from?: string;
   to?: string;
+  /** What Twilio's webhooks say about the call. */
+  direction?: "inbound" | "outbound-api";
   /** Extra HTTP headers, for example a signature. */
   sign?: (url: string, params: Record<string, string>) => Record<string, string>;
   /** Where the server really is, if its public address is not this computer. */
@@ -136,6 +138,7 @@ export class FakePhone {
       CallSid: this.callSid,
       From: this.#options.from ?? "+310000678",
       To: this.#options.to ?? "+310000567",
+      Direction: this.#options.direction ?? "inbound",
       ...extra,
     };
     const response = await fetch(this.#toLocal(url), {
@@ -166,6 +169,8 @@ export class FakePhone {
     }
     this.#actionUrl = attribute("action");
     this.listensFor = attribute("transcriptionLanguage");
+    const parameters = twiml.matchAll(/<Parameter name="([^"]*)" value="([^"]*)"/g);
+    const customParameters = Object.fromEntries([...parameters].map(([, name, value]) => [name, value]));
     const url = attribute("url");
     const { localUrl } = this.#options;
     const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
@@ -183,9 +188,10 @@ export class FakePhone {
       callSid: this.callSid,
       from: this.#options.from ?? "+310000678",
       to: this.#options.to ?? "+310000567",
+      // Twilio does not say what this is for a call we placed. So it must not matter.
       direction: "inbound",
       callStatus: "RINGING",
-      customParameters: {},
+      customParameters,
     });
   }
 

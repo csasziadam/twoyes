@@ -7,7 +7,7 @@ import { emergencyNumberFor } from "./emergency.ts";
 import { HttpError, handleWith, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
 import { parseVoice } from "./locales.ts";
-import { parseFromTwilio, parseHandoff } from "./relay.ts";
+import { callerOf, isOutbound, parseFromTwilio, parseHandoff } from "./relay.ts";
 import type { CallSession } from "./session.ts";
 import { TestPage } from "./testpage.ts";
 import { afterTwiml, dialledTwiml, refusedTwiml, relayUrl, startTwiml } from "./twiml.ts";
@@ -32,10 +32,6 @@ export function createPublicServer(line: Line): Server {
   const server = createServer(
     handleWith(async (request, response) => {
       const url = new URL(request.url ?? "/", config.publicUrl);
-      if (request.method === "GET" && url.pathname === "/health") {
-        reply(response, 200, "text/plain", "ok");
-        return;
-      }
       if (testPage && /^\/try(\/|$)/.test(url.pathname)) {
         await testPage.handle(request, response, url.pathname.slice("/try".length));
         return;
@@ -49,14 +45,22 @@ export function createPublicServer(line: Line): Server {
         throw new HttpError(403, "Not signed by Twilio");
       }
       const call = line.call(params.CallSid ?? "");
-      const emergencyNumber =
-        call?.emergencyNumber ?? emergencyNumberFor(params.From ?? "", params.To ?? "");
+      const outbound = isOutbound(params.Direction);
+      const parties = { from: params.From ?? "", to: params.To ?? "", outbound };
+      const emergencyNumber = call?.emergencyNumber ?? emergencyNumberFor(parties);
+      line.recorder?.add(params.CallSid ?? "", "webhook", {
+        path: url.pathname,
+        status: params.CallStatus,
+        session: params.SessionStatus,
+        error: params.ErrorCode,
+        message: params.ErrorMessage,
+      });
 
       let twiml: string;
       switch (url.pathname) {
         case "/voice":
-          twiml = line.admit(params.CallSid ?? "", params.From ?? "")
-            ? startTwiml(config, locales)
+          twiml = line.admit(params.CallSid ?? "", callerOf(parties))
+            ? startTwiml(config, locales, { outbound })
             : refusedTwiml(locales, emergencyNumber);
           break;
         case "/voice/after":
@@ -72,6 +76,7 @@ export function createPublicServer(line: Line): Server {
             sessionStatus: params.SessionStatus,
             errorCode: params.ErrorCode,
             isRetry: url.searchParams.has("retry"),
+            outbound,
           });
           break;
         case "/voice/dialled": {
@@ -117,16 +122,20 @@ function serveCall(line: Line, socket: WebSocket): void {
   let session: CallSession | undefined;
 
   socket.on("message", (data) => {
-    const message = parseFromTwilio(data.toString());
-    if (!message) return;
+    const raw = data.toString();
+    const message = parseFromTwilio(raw);
     if (session) {
-      session.handle(message);
+      line.recorder?.add(session.callSid, "twilio", raw);
+      if (message) session.handle(message);
       return;
     }
-    if (message.type !== "setup") return;
+    if (message?.type !== "setup") return;
+    line.recorder?.add(message.callSid, "twilio", raw);
     try {
       session = line.startCall(message, (out) => {
-        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(out));
+        const text = JSON.stringify(out);
+        line.recorder?.add(message.callSid, "line", text);
+        if (socket.readyState === socket.OPEN) socket.send(text);
       });
     } catch (error) {
       // Without a decision log there is no service. Twilio then plays the "technical" sentence.

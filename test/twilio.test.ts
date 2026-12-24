@@ -79,7 +79,12 @@ test("a caller who wants a person is connected, and told if nobody answers", () 
 
 test("messages from Twilio are read, anything else is ignored", () => {
   const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", from: "+1", to: "+2" };
-  assert.deepEqual(parseFromTwilio(JSON.stringify({ ...setup, direction: "inbound" })), setup);
+  const parsed = (more: object) => parseFromTwilio(JSON.stringify({ ...setup, ...more }));
+  assert.deepEqual(parsed({ direction: "inbound" }), { ...setup, outbound: false });
+  assert.deepEqual(parsed({ direction: "outbound-api" }), { ...setup, outbound: true });
+  // Twilio documents the direction for the webhook only, so the webhook passes it on.
+  const customParameters = { outbound: "true" };
+  assert.deepEqual(parsed({ direction: "inbound", customParameters }), { ...setup, outbound: true });
   assert.deepEqual(
     parseFromTwilio('{"type":"prompt","voicePrompt":"Hi","lang":"en-GB","last":true}'),
     { type: "prompt", voicePrompt: "Hi", lang: "en-GB", last: true },

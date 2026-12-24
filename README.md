@@ -72,6 +72,20 @@ In live mode every request must carry a valid Twilio signature. The duty console
 on `127.0.0.1` and has no login, so it belongs on the computer of the person on duty. Do not put it
 behind a tunnel.
 
+### Let the line call you
+
+For a first test with a real phone you do not have to touch the settings of a number. Set `CALL_FROM`
+to a number of your Twilio account and `CALL_TO` to your own phone, then:
+
+```sh
+npm run callme              # checks the account, the numbers and the address, and calls nobody
+npm run callme -- --call    # the same, and then one real call, which costs money
+```
+
+It places one call and never tries again. Afterwards it shows how long the caller waited for each
+answer, how fast the voice stopped when they talked over it, and how long STOP took. For this it
+writes the times and the words of the call to `data/measured`. Delete that folder when you are done.
+
 ### Let others try it
 
 Without somebody on duty every request is refused after two minutes, so a visitor would never see an

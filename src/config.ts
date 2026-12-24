@@ -52,6 +52,8 @@ export interface Config {
   limits: LimitSettings;
   /** The page where invited visitors decide on their own test calls. Off without a code. */
   testPage: { accessCode: string | undefined; phoneNumber: string | undefined };
+  /** Writes down the times and the words of every call. Only for test calls of your own. */
+  measure: boolean;
   dataDir: string;
   timings: Timings;
 }
@@ -130,6 +132,7 @@ export function loadConfig(env: Env): Config {
       accessCode: env.TEST_PAGE_CODE || undefined,
       phoneNumber: env.TEST_PAGE_PHONE || undefined,
     },
+    measure: oneOf(env, "MEASURE", ["true", "false"], "false") === "true",
     dataDir: env.DATA_DIR || "data",
     timings: {
       silenceMs: integer(env, "SILENCE_MS", 12_000),

@@ -11,7 +11,8 @@ import { ScriptedClient } from "./llm/scripted.ts";
 import type { LlmClient } from "./llm/types.ts";
 import { type Locales, loadLocales } from "./locales.ts";
 import { DecisionLog } from "./log.ts";
-import type { SetupMessage, ToTwilio } from "./relay.ts";
+import { Recorder } from "./measure.ts";
+import { callerOf, type SetupMessage, type ToTwilio } from "./relay.ts";
 import { CallSession } from "./session.ts";
 import { Store } from "./store.ts";
 import { Visitors } from "./visitors.ts";
@@ -33,6 +34,8 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
   readonly limits: Limits;
   /** Missing if there is no test page. */
   readonly visitors: Visitors | undefined;
+  /** Missing unless calls are measured. */
+  readonly recorder: Recorder | undefined;
   readonly #store: Store;
   readonly #control: CallControl;
   readonly #sessions = new Map<string, CallSession>();
@@ -45,6 +48,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
     this.limits = new Limits(config.limits, config.dataDir);
     const { accessCode } = config.testPage;
     this.visitors = accessCode ? new Visitors(accessCode) : undefined;
+    this.recorder = config.measure ? new Recorder(config.dataDir) : undefined;
     this.#store = new Store(config.dataDir);
     this.#control = replace.control ?? createControl(config);
     this.llm = replace.llm ?? createModel(config);
@@ -72,10 +76,10 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
   }
 
   /** Before a call is connected. If the answer is false, the caller hears why and we hang up. */
-  admit(callSid: string, from: string): boolean {
+  admit(callSid: string, caller: string): boolean {
     let limit: string | undefined;
     try {
-      limit = this.limits.admit(callSid, from);
+      limit = this.limits.admit(callSid, caller);
     } catch (error) {
       console.error(`[${callSid}] ${error}`);
       limit = "unknown";
@@ -114,7 +118,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
       onEnded: () => limits.ended(callSid),
       onChange: () => this.emit("change"),
     });
-    limits.connected(callSid, setup.from);
+    limits.connected(callSid, callerOf(setup));
     this.#sessions.set(callSid, session);
     for (const [oldSid, old] of this.#sessions) {
       if (this.#sessions.size <= KEEP_CALLS) break;

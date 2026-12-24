@@ -68,9 +68,14 @@ test("danger is recognised in the caller's language and in English", () => {
 });
 
 test("999 is for the UK, 112 for everyone else", () => {
-  assert.equal(emergencyNumberFor("+447700900123", "+310000567"), "999");
-  assert.equal(emergencyNumberFor("+480000000", "+442079460000"), "999");
-  assert.equal(emergencyNumberFor("+480000000", "+310000567"), "112");
+  const number = (from: string, to: string, outbound = false) =>
+    emergencyNumberFor({ from, to, outbound });
+  assert.equal(number("+447700900123", "+310000567"), "999");
+  assert.equal(number("+480000000", "+442079460000"), "999");
+  assert.equal(number("+480000000", "+310000567"), "112");
+  // When the line dials, only the number of the person counts.
+  assert.equal(number("+442079460000", "+480000000", true), "112");
+  assert.equal(number("+310000567", "+447700900123", true), "999");
 });
 
 test("every language has every sentence, voice and word list", () => {

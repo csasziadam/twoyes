@@ -6,12 +6,23 @@
 
 import { parseVoice, type Voice } from "./locales.ts";
 
-export interface SetupMessage {
+/** The two numbers of a call. `from` belongs to whoever dialled, and that can be this line. */
+export interface Parties {
+  from: string;
+  to: string;
+  /** The line called the person, not the other way round. */
+  outbound: boolean;
+}
+
+/** The person's number, whoever dialled. */
+export function callerOf({ from, to, outbound }: Parties): string {
+  return outbound ? to : from;
+}
+
+export interface SetupMessage extends Parties {
   type: "setup";
   sessionId: string;
   callSid: string;
-  from: string;
-  to: string;
 }
 
 export interface PromptMessage {
@@ -59,6 +70,17 @@ export interface Handoff {
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
+/** Twilio's `Direction`: "inbound", "outbound-api" or "outbound-dial". */
+export function isOutbound(direction: unknown): boolean {
+  return text(direction).startsWith("outbound");
+}
+
+/**
+ * Twilio documents `Direction` for the webhook only. So the webhook passes it on to the session
+ * as a parameter of our own, see `startTwiml`.
+ */
+export const OUTBOUND = "outbound";
+
 /** Returns undefined for anything that is not a message we know and need. */
 export function parseFromTwilio(raw: string): FromTwilio | undefined {
   let data: Record<string, unknown>;
@@ -77,6 +99,9 @@ export function parseFromTwilio(raw: string): FromTwilio | undefined {
         callSid: text(data.callSid),
         from: text(data.from),
         to: text(data.to),
+        outbound:
+          isOutbound(data.direction) ||
+          (data.customParameters as Record<string, unknown> | undefined)?.[OUTBOUND] === "true",
       };
     case "prompt":
       return {

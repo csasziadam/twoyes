@@ -21,7 +21,7 @@ import {
 } from "./locales.ts";
 import type { DecisionLog } from "./log.ts";
 import { systemPrompt, TOOLS } from "./prompt.ts";
-import type { FromTwilio, Handoff, SetupMessage, ToTwilio } from "./relay.ts";
+import { callerOf, type FromTwilio, type Handoff, type SetupMessage, type ToTwilio } from "./relay.ts";
 import { CATEGORIES, newId, type Report, reportText, type Store } from "./store.ts";
 import { isPhoneNumber } from "./limits.ts";
 import { containsAny, forSpeech, maskPhone, normalise, readAnswer } from "./text.ts";
@@ -145,12 +145,12 @@ export class CallSession {
     this.callSid = setup.callSid;
     this.#deps = deps;
     this.#send = send;
-    this.#callerPhone = setup.from;
+    this.#callerPhone = callerOf(setup);
     this.#locale = deps.locales.default;
-    this.emergencyNumber = emergencyNumberFor(setup.from, setup.to);
+    this.emergencyNumber = emergencyNumberFor(setup);
     this.view = {
       callSid: setup.callSid,
-      from: maskPhone(setup.from),
+      from: maskPhone(this.#callerPhone),
       language: this.#locale.name,
       startedAt: new Date().toISOString(),
       state: "live",
