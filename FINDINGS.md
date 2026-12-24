@@ -105,17 +105,31 @@ know whether both run side by side on a real call, or how much better the words 
 
 ## 5. Not from these calls: ElevenLabs' own pages
 
-TwoYes speaks with ElevenLabs voices. These two things did not happen in TwoYes. The developer met them
+TwoYes speaks with ElevenLabs voices. These three things did not happen in TwoYes. The developer met them
 earlier on ElevenLabs' own pages, and they may help people who build voice agents.
 
 - **Crackling, December 15, 2026.** On the public test page of an agent, opened on a phone, the voice
   crackled so much that nothing could be understood, in two short conversations. Two days later, on a
   computer, the sound was clean. Reported the same day through the feedback form, which says that it does not
   send answers.
-- **Their interview agent, November 24, 2026.** A phone call came in during a voice interview. After that the
-  replies came later and later, the two sides were out of step, and the agent did not recover. What would have
-  helped: saying at the start that it is an AI, a choice of voice, switching language when asked, and an
-  address for feedback. Reported by email on December 7. The first message got an automated answer; the one
-  with these details had no answer by December 24.
+- **Their interview agent, November 24, 2026.** The developer took a voice interview with an AI agent for a job at
+  ElevenLabs. The invitation said that the agent was still in testing and that feedback was welcome. What happened:
+  - An incoming video call interrupted the session. After that the replies came later and later, the two sides were
+    out of step, and the agent did not recover, even when asked.
+  - The interview did not touch on the main requirements in the job posting.
+  - When it was time for the candidate's questions, the agent could not answer them, said it would pass them on, and
+    ended the call while there were still more.
+  - Call-centre sounds played in the background (voices, typing). They can feel like other people are listening.
+  - Both emails about the interview came from no-reply addresses, so there was no address for the feedback.
+
+  What would have helped: saying clearly at the start that it is an AI and that the transcript goes to a human
+  recruiter; using the CV, to check who is speaking and to ask better questions; collecting all questions before
+  closing, and explaining the next steps; a choice of a male or female voice; switching between English and Polish,
+  because the job needs both.
+
+  All of this went to ElevenLabs support by email the same day. Two minutes later an AI agent answered that support
+  could not forward it to the recruiting team. A shorter list, sent on December 7, had no answer by December 24.
+- **Their support assistant, December 7, 2026.** After a typed request, the spoken reply came with a noticeable
+  delay. Reported the same day. An AI agent answered within minutes with a list of possible causes.
 
 **How far to trust this:** one person, one try each, no logs from the other side.
