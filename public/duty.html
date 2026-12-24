@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SafeLine duty console</title>
+    <link rel="stylesheet" href="/duty.css" />
+    <script type="module" src="/duty.js"></script>
+  </head>
+  <body>
+    <header>
+      <h1>SafeLine <span>duty console</span></h1>
+      <p id="mode"></p>
+      <label>
+        On duty
+        <input id="name" autocomplete="off" maxlength="60" placeholder="Your name" />
+      </label>
+    </header>
+
+    <p id="offline" class="notice" role="alert" hidden>
+      Not connected to the line. STOP does not work until this message disappears.
+    </p>
+    <p id="error" class="notice" role="alert" hidden></p>
+
+    <main>
+      <section aria-label="Calls">
+        <div id="calls"></div>
+        <p id="empty">No calls yet. A new call appears here by itself.</p>
+      </section>
+      <aside aria-label="Decision log">
+        <h2>Decision log</h2>
+        <ol id="log"></ol>
+      </aside>
+    </main>
+
+    <template id="call">
+      <article class="call">
+        <div class="top">
+          <div>
+            <h2 class="who"></h2>
+            <p class="facts"></p>
+          </div>
+          <button class="stop" type="button">STOP</button>
+        </div>
+        <p class="alarm" hidden></p>
+        <div class="approvals"></div>
+        <dl class="report" hidden></dl>
+        <ol class="transcript" tabindex="0" aria-label="Transcript"></ol>
+      </article>
+    </template>
+
+    <template id="approval">
+      <section class="approval">
+        <h3></h3>
+        <p class="recipient"></p>
+        <pre></pre>
+        <p class="outcome"></p>
+        <div class="buttons">
+          <button class="approve" type="button">Approve and send</button>
+          <button class="reject" type="button">Do not send</button>
+          <span class="left"></span>
+        </div>
+      </section>
+    </template>
+  </body>
+</html>

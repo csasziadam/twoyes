@@ -1,0 +1,126 @@
+/** The side Twilio talks to: three webhooks and one WebSocket. */
+import { createServer, type IncomingMessage, type Server } from "node:http";
+import type { Duplex } from "node:stream";
+import twilio from "twilio";
+import { type WebSocket, WebSocketServer } from "ws";
+import { emergencyNumberFor } from "./emergency.ts";
+import { HttpError, handleWith, readBody, reply } from "./http.ts";
+import type { Line } from "./line.ts";
+import { parseFromTwilio, parseHandoff } from "./relay.ts";
+import type { CallSession } from "./session.ts";
+import { afterTwiml, dialledTwiml, relayUrl, startTwiml } from "./twiml.ts";
+
+const MAX_MESSAGE = 64 * 1024;
+
+export function createPublicServer(line: Line): Server {
+  const { config, locales } = line;
+
+  /** Only Twilio knows our auth token, so only Twilio can sign a request with it. */
+  function isFromTwilio(request: IncomingMessage, urls: string[], params = {}): boolean {
+    // Local mode listens on this computer only. Browsers send an Origin header, Twilio does
+    // not, so this also keeps web pages opened on the same computer out.
+    if (config.mode === "local") return request.headers.origin === undefined;
+    const signature = request.headers["x-twilio-signature"];
+    if (typeof signature !== "string") return false;
+    const token = config.twilio.authToken ?? "";
+    return urls.some((url) => twilio.validateRequest(token, signature, url, params));
+  }
+
+  const server = createServer(
+    handleWith(async (request, response) => {
+      const url = new URL(request.url ?? "/", config.publicUrl);
+      if (request.method === "GET" && url.pathname === "/health") {
+        reply(response, 200, "text/plain", "ok");
+        return;
+      }
+      if (request.method !== "POST" || !url.pathname.startsWith("/voice")) {
+        throw new HttpError(404, "Not found");
+      }
+
+      const params = Object.fromEntries(new URLSearchParams(await readBody(request)));
+      if (!isFromTwilio(request, [`${config.publicUrl}${request.url}`], params)) {
+        throw new HttpError(403, "Not signed by Twilio");
+      }
+      const call = line.call(params.CallSid ?? "");
+      const emergencyNumber =
+        call?.emergencyNumber ?? emergencyNumberFor(params.From ?? "", params.To ?? "");
+
+      let twiml: string;
+      switch (url.pathname) {
+        case "/voice":
+          twiml = startTwiml(config, locales);
+          break;
+        case "/voice/after":
+          twiml = afterTwiml(config, locales, {
+            // A stopped call stays stopped, even if Twilio's message about it got lost.
+            handoff:
+              call?.view.state === "stopped"
+                ? { reason: "stopped", language: call.language }
+                : parseHandoff(params.HandoffData),
+            emergencyNumber,
+            sessionStatus: params.SessionStatus,
+            errorCode: params.ErrorCode,
+            isRetry: url.searchParams.has("retry"),
+          });
+          break;
+        case "/voice/dialled": {
+          const language = url.searchParams.get("language") ?? "";
+          twiml = dialledTwiml(locales, language, params.DialCallStatus ?? "", emergencyNumber);
+          break;
+        }
+        default:
+          throw new HttpError(404, "Not found");
+      }
+      reply(response, 200, "text/xml", twiml);
+    }),
+  );
+
+  const relay = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE });
+  relay.on("connection", (socket) => serveCall(line, socket));
+
+  server.on("upgrade", (request: IncomingMessage, socket: Duplex, head: Buffer) => {
+    const secure = relayUrl(config.publicUrl);
+    const allowed =
+      new URL(request.url ?? "/", config.publicUrl).pathname === "/relay" &&
+      isFromTwilio(request, [secure, secure.replace(/^ws/, "http")]);
+    if (!allowed) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    relay.handleUpgrade(request, socket, head, (ws) => relay.emit("connection", ws, request));
+  });
+  server.on("close", () => relay.close());
+  return server;
+}
+
+/** Connects one WebSocket to one call. */
+function serveCall(line: Line, socket: WebSocket): void {
+  let session: CallSession | undefined;
+
+  socket.on("message", (data) => {
+    const message = parseFromTwilio(data.toString());
+    if (!message) return;
+    if (session) {
+      session.handle(message);
+      return;
+    }
+    if (message.type !== "setup") return;
+    try {
+      session = line.startCall(message, (out) => {
+        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(out));
+      });
+    } catch (error) {
+      // Without a decision log there is no service. Twilio then plays the "technical" sentence.
+      console.error(`[${message.callSid}] could not start: ${error}`);
+      socket.close(1011);
+    }
+  });
+  socket.on("close", () => {
+    try {
+      session?.close();
+    } catch (error) {
+      console.error(error);
+    }
+  });
+  socket.on("error", (error) => console.error(`WebSocket: ${error.message}`));
+}

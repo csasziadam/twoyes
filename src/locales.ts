@@ -1,0 +1,141 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fill } from "./text.ts";
+
+/** Every sentence the line says without a language model. All languages need all of them. */
+export const PHRASE_KEYS = [
+  "greeting",
+  "menuDefault",
+  "menuOther",
+  "ready",
+  "emergency",
+  "consequenceAuthority",
+  "consequenceEmployer",
+  "consequenceSms",
+  "withName",
+  "withoutName",
+  "askConsent",
+  "yesOrNo",
+  "waitingForPerson",
+  "stillWaiting",
+  "sentAuthority",
+  "sentEmployer",
+  "sentSms",
+  "rejected",
+  "expired",
+  "cancelled",
+  "failed",
+  "connecting",
+  "callback",
+  "nobodyAnswered",
+  "silence",
+  "silenceEnd",
+  "stopped",
+  "technical",
+  "sayAgain",
+  "anythingElse",
+  "goodbye",
+] as const;
+
+export type PhraseKey = (typeof PHRASE_KEYS)[number];
+
+export const EMERGENCY_NUMBERS = ["112", "999"] as const;
+export type EmergencyNumber = (typeof EMERGENCY_NUMBERS)[number];
+
+export interface Locale {
+  /** Short id used in ENABLED_LANGUAGES, for example "pl". */
+  id: string;
+  /** BCP 47 tag sent to Twilio, for example "pl-PL". */
+  code: string;
+  /** English name, used in the prompt and on the duty console. */
+  name: string;
+  /** Key the caller presses for this language. */
+  digit: string;
+  /** What a caller may say to ask for this language. */
+  spokenNames: string[];
+  /** ElevenLabs voice ID from Twilio's default voice table. */
+  voice: string;
+  /** Voice for the one sentence after a STOP. By then the relay session is already closed. */
+  sayVoice: string;
+  /** Deepgram model used when the language is chosen, not detected. */
+  speechModel: string;
+  /** How to write each emergency number so that the voice reads it naturally. */
+  spokenNumbers: Record<EmergencyNumber, string>;
+  /** Has a native speaker checked the fixed sentences? */
+  nativeReviewed: boolean;
+  phrases: Record<PhraseKey, string>;
+  yes: string[];
+  no: string[];
+  hedge: string[];
+  emergency: string[];
+  human: string[];
+}
+
+export class Locales {
+  readonly #byId = new Map<string, Locale>();
+  readonly default: Locale;
+
+  constructor(all: Locale[], enabled: string[]) {
+    for (const id of enabled) {
+      const locale = all.find((l) => l.id === id);
+      if (!locale) throw new Error(`No locale file for language "${id}"`);
+      this.#byId.set(id, locale);
+    }
+    const first = this.#byId.get(enabled[0] ?? "");
+    if (!first) throw new Error("ENABLED_LANGUAGES is empty");
+    this.default = first;
+  }
+
+  get list(): Locale[] {
+    return [...this.#byId.values()];
+  }
+
+  byId(id: string): Locale | undefined {
+    return this.#byId.get(id);
+  }
+
+  byDigit(digit: string): Locale | undefined {
+    return this.list.find((l) => l.digit === digit);
+  }
+
+  /** Accepts "pl" and "pl-PL": in `multi` mode Twilio sends only the primary tag. */
+  byTag(tag: string): Locale | undefined {
+    return this.byId(tag.split("-")[0]!.toLowerCase());
+  }
+}
+
+/** A fixed sentence, ready to be spoken. */
+export function phrase(locale: Locale, key: PhraseKey, number: EmergencyNumber): string {
+  return fill(locale.phrases[key], { number: locale.spokenNumbers[number], digit: locale.digit });
+}
+
+export function validateLocale(raw: unknown, source: string): Locale {
+  const locale = raw as Locale;
+  const problems: string[] = [];
+  for (const key of ["id", "code", "name", "digit", "voice", "sayVoice", "speechModel"] as const) {
+    if (typeof locale[key] !== "string" || locale[key] === "") problems.push(key);
+  }
+  for (const key of ["spokenNames", "yes", "no", "hedge", "emergency", "human"] as const) {
+    if (!Array.isArray(locale[key]) || locale[key].length === 0) problems.push(key);
+  }
+  for (const number of EMERGENCY_NUMBERS) {
+    if (!locale.spokenNumbers?.[number]) problems.push(`spokenNumbers.${number}`);
+  }
+  for (const key of PHRASE_KEYS) {
+    if (typeof locale.phrases?.[key] !== "string" || locale.phrases[key] === "") {
+      problems.push(`phrases.${key}`);
+    }
+  }
+  if (problems.length > 0) throw new Error(`${source}: missing or empty ${problems.join(", ")}`);
+  return locale;
+}
+
+export function readLocaleFiles(dir: string): Locale[] {
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .map((f) => validateLocale(JSON.parse(readFileSync(join(dir, f), "utf8")), f));
+}
+
+export function loadLocales(dir: string, enabled: string[]): Locales {
+  return new Locales(readLocaleFiles(dir), enabled);
+}

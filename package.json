@@ -1,0 +1,30 @@
+{
+  "name": "safeline",
+  "version": "0.1.0",
+  "description": "A multilingual phone line for migrant workers, with a human brake.",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "demo": "node src/sim/demo.ts",
+    "call": "node src/sim/call.ts",
+    "sim": "node src/sim/run.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test && npm run sim"
+  },
+  "dependencies": {
+    "@aws-sdk/client-bedrock-runtime": "^3.1197.0",
+    "twilio": "^6.4.1",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/ws": "^8.18.2",
+    "typescript": "^7.1.2"
+  }
+}

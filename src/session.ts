@@ -1,0 +1,760 @@
+/**
+ * One phone call. Takes Twilio's messages in, sends sentences out.
+ *
+ * The language model only ever talks and asks for tools. Danger, consent, approval and STOP
+ * are decided by the code in this file, never by the model.
+ */
+import { type ActionKind, ACTION_KINDS, type Approval, type Brake } from "./brake.ts";
+import type { Timings } from "./config.ts";
+import type { CallControl } from "./control.ts";
+import { emergencyNumberFor, soundsLikeDanger } from "./emergency.ts";
+import type { LlmClient, Message, ToolCall, ToolResult } from "./llm/types.ts";
+import {
+  type EmergencyNumber,
+  type Locale,
+  type Locales,
+  type PhraseKey,
+  phrase,
+} from "./locales.ts";
+import type { DecisionLog } from "./log.ts";
+import { systemPrompt, TOOLS } from "./prompt.ts";
+import type { FromTwilio, Handoff, SetupMessage, ToTwilio } from "./relay.ts";
+import { CATEGORIES, newId, type Report, reportText, type Store } from "./store.ts";
+import { containsAny, forSpeech, maskPhone, normalise, readAnswer } from "./text.ts";
+
+export interface SessionDeps {
+  locales: Locales;
+  llm: LlmClient;
+  log: DecisionLog;
+  brake: Brake;
+  store: Store;
+  control: CallControl;
+  timings: Timings;
+  /** The menu needs a key press or a word. Detection reads the language from each prompt. */
+  detectLanguage: boolean;
+  canTransfer: boolean;
+  onChange: () => void;
+}
+
+export interface TranscriptLine {
+  who: "caller" | "agent" | "note";
+  text: string;
+  at: string;
+}
+
+/** What the person on duty sees. */
+export interface CallView {
+  callSid: string;
+  from: string;
+  language: string;
+  startedAt: string;
+  state: "live" | "stopped" | "with_person" | "ended";
+  emergency: boolean;
+  wantsPerson: boolean;
+  report: Report | undefined;
+  transcript: TranscriptLine[];
+  /** Milliseconds from the caller's last word to our first, one per answer. */
+  latencies: number[];
+}
+
+/** A running answer. Abandoning it makes everything it still tries to say disappear. */
+interface Turn {
+  controller: AbortController;
+  /** Everything said in this answer. */
+  spoken: string;
+  /** The part of it that the conversation history does not hold yet. */
+  unsaved: string;
+  abandoned: boolean;
+}
+
+interface ToolOutcome {
+  result: string;
+  isError?: boolean;
+  /** Set when the line itself speaks next, not the model. */
+  then?: () => void;
+}
+
+const MAX_STEPS = 4;
+const MAX_UNCLEAR_ANSWERS = 3;
+const MAX_WORDS_TO_PICK_LANGUAGE = 3;
+const MODEL_TIMEOUT_MS = 12_000;
+
+const CONSEQUENCE = {
+  authority: "consequenceAuthority",
+  employer: "consequenceEmployer",
+  sms: "consequenceSms",
+} as const satisfies Record<ActionKind, PhraseKey>;
+
+const SENT = {
+  authority: "sentAuthority",
+  employer: "sentEmployer",
+  sms: "sentSms",
+} as const satisfies Record<ActionKind, PhraseKey>;
+
+export class CallSession {
+  readonly callSid: string;
+  readonly view: CallView;
+  readonly emergencyNumber: EmergencyNumber;
+
+  readonly #deps: SessionDeps;
+  readonly #send: (message: ToTwilio) => void;
+  readonly #callerPhone: string;
+  readonly #history: Message[] = [];
+  #locale: Locale;
+  #languageChosen = false;
+  #turn: Turn | undefined;
+  /** Fixed sentences that arrived while the model was talking. */
+  #queued: PhraseKey[] = [];
+  #unclearAnswers = 0;
+  #modelFailures = 0;
+  #silences = 0;
+  /** When the caller will have heard everything we said so far, as far as we can tell. */
+  #heardAt = 0;
+  /** A key press counts as consent only after the consequence has been heard. */
+  #consentFrom = 0;
+  #silenceTimer: NodeJS.Timeout | undefined;
+  #holdTimer: NodeJS.Timeout | undefined;
+  #finishTimer: NodeJS.Timeout | undefined;
+  #hardStopTimer: NodeJS.Timeout | undefined;
+  #finishing = false;
+  #closed = false;
+
+  constructor(setup: SetupMessage, send: (message: ToTwilio) => void, deps: SessionDeps) {
+    this.callSid = setup.callSid;
+    this.#deps = deps;
+    this.#send = send;
+    this.#callerPhone = setup.from;
+    this.#locale = deps.locales.default;
+    this.emergencyNumber = emergencyNumberFor(setup.from, setup.to);
+    this.view = {
+      callSid: setup.callSid,
+      from: maskPhone(setup.from),
+      language: this.#locale.name,
+      startedAt: new Date().toISOString(),
+      state: "live",
+      emergency: false,
+      wantsPerson: false,
+      report: undefined,
+      transcript: [],
+      latencies: [],
+    };
+    deps.log.append("call.started", this.callSid, { from: this.view.from });
+    this.#greet();
+  }
+
+  get language(): string {
+    return this.#locale.id;
+  }
+
+  handle(message: FromTwilio): void {
+    if (this.view.state !== "live" || this.#finishing) return;
+    try {
+      this.#handle(message);
+    } catch (error) {
+      // Most likely the decision log cannot be written. The step did not happen.
+      console.error(`[${this.callSid}] ${error}`);
+      this.#say("technical");
+    }
+  }
+
+  #handle(message: FromTwilio): void {
+    switch (message.type) {
+      case "prompt":
+        if (message.last && message.voicePrompt.trim()) {
+          this.#onSpeech(message.voicePrompt.trim(), message.lang);
+        }
+        break;
+      case "dtmf":
+        this.#onKey(message.digit);
+        break;
+      case "interrupt":
+        this.#onInterrupt(message.utteranceUntilInterrupt.trim());
+        break;
+      case "error":
+        console.error(`[${this.callSid}] Twilio reported: ${message.description}`);
+        break;
+    }
+  }
+
+  /**
+   * The red button. From this line on the caller hears nothing more from the agent:
+   * `#emit` drops every sentence once the state is no longer "live".
+   */
+  stop(by: string): void {
+    if (this.view.state !== "live") return;
+    this.view.state = "stopped";
+    this.#abandonTurn();
+    this.#clearTimers();
+    this.#end("stopped");
+    this.#hardStopTimer = setTimeout(() => void this.#hangUp(), this.#deps.timings.hardStopMs);
+    this.#note(`Stopped by ${by}`);
+    try {
+      this.#deps.brake.cancel(this.callSid, "stopped");
+      this.#deps.log.append("call.stopped", this.callSid, { by });
+    } catch (error) {
+      // The call is already stopped. A full disk must not undo that.
+      console.error(`[${this.callSid}] STOP worked but could not be logged: ${error}`);
+    }
+  }
+
+  /** The WebSocket is gone: the caller hung up, or Twilio ended the session as we asked. */
+  close(): void {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#abandonTurn();
+    this.#clearTimers();
+    clearTimeout(this.#hardStopTimer);
+    if (this.view.state === "live") this.view.state = "ended";
+    // Someone who has to hang up quickly still wants their report to go out, so a request the
+    // caller already agreed to stays open. One they had not answered yet is dropped.
+    if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") {
+      this.#deps.brake.cancel(this.callSid, "caller hung up");
+    }
+    this.#deps.onChange();
+    this.#deps.log.append("call.ended", this.callSid);
+  }
+
+  /** The brake moved: approved, rejected, expired or failed. */
+  onApproval(approval: Approval): void {
+    const outcomes: Partial<Record<Approval["state"], PhraseKey>> = {
+      sent: SENT[approval.kind],
+      rejected: "rejected",
+      expired: "expired",
+      failed: "failed",
+    };
+    const outcome = outcomes[approval.state];
+    if (!outcome) return;
+    clearInterval(this.#holdTimer);
+    if (this.view.state !== "live" || this.#finishing) return;
+    this.#announce(outcome);
+    this.#announce("anythingElse");
+  }
+
+  // --- What the caller does -------------------------------------------------------------
+
+  #onSpeech(text: string, lang: string): void {
+    const heardAt = performance.now();
+    // Speech only reaches us when our own voice is quiet, so our guess can be corrected here.
+    this.#heardAt = Date.now();
+    this.#abandonTurn();
+    this.#callerIsHere();
+    this.#addLine("caller", text);
+    this.#history.push({ role: "caller", text });
+    if (this.#deps.detectLanguage) this.#useLanguage(this.#deps.locales.byTag(lang));
+
+    // Danger comes first, whatever else is going on.
+    if (!this.view.emergency && soundsLikeDanger(text, this.#locale, this.#english)) {
+      this.#raiseEmergency("words");
+      return;
+    }
+    if (containsAny(text, this.#locale.human) || containsAny(text, this.#english.human)) {
+      this.#toPerson();
+      return;
+    }
+    if (!this.#languageChosen && this.#askedForLanguage(text)) return;
+
+    if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") {
+      const answer = readAnswer(text, this.#locale);
+      if (answer !== "unclear") {
+        this.#onConsent(answer === "yes");
+      } else if (++this.#unclearAnswers >= MAX_UNCLEAR_ANSWERS) {
+        this.#onConsent(false);
+      } else {
+        // Probably a question. Let the model answer it, then ask again.
+        void this.#answer(heardAt, "yesOrNo");
+      }
+      return;
+    }
+    void this.#answer(heardAt);
+  }
+
+  #onKey(digit: string): void {
+    this.#callerIsHere();
+    if (digit === "0") {
+      this.#addLine("caller", "[key 0]");
+      this.#toPerson();
+      return;
+    }
+    const waiting = this.#deps.brake.open(this.callSid);
+    if (waiting?.state === "awaiting_caller") {
+      if (digit !== "1" && digit !== "2") return;
+      this.#addLine("caller", `[key ${digit}]`);
+      // Keys also arrive while we are talking. A yes only counts once the caller has heard
+      // what cannot be undone.
+      if (digit === "1" && Date.now() < this.#consentFrom) this.#say("yesOrNo");
+      else this.#onConsent(digit === "1");
+      return;
+    }
+    const locale = this.#deps.locales.byDigit(digit);
+    if (!locale) return;
+    this.#abandonTurn();
+    this.#addLine("caller", `[key ${digit}]`);
+    this.#useLanguage(locale);
+    this.#say("ready");
+  }
+
+  #onInterrupt(heard: string): void {
+    this.#callerIsHere();
+    this.#heardAt = Date.now();
+    if (this.#turn) {
+      this.#abandonTurn(heard);
+      return;
+    }
+    // Everything was sent already, but the caller cut the voice off. Remember only what they heard.
+    const last = this.#history.at(-1);
+    if (last?.role === "agent" && heard && last.text.startsWith(heard)) last.text = heard;
+  }
+
+  #onConsent(agreed: boolean): void {
+    const approval = this.#deps.brake.open(this.callSid);
+    if (!approval) return;
+    this.#unclearAnswers = 0;
+    if (!agreed) {
+      this.#deps.brake.callerDeclined(approval.id);
+      this.#say("cancelled");
+      this.#say("anythingElse");
+      return;
+    }
+    this.#deps.brake.callerAgreed(approval.id);
+    this.#say("waitingForPerson");
+    this.#holdTimer = setInterval(() => {
+      if (!this.#turn) this.#say("stillWaiting");
+    }, this.#deps.timings.holdReminderMs);
+  }
+
+  // --- What the agent does --------------------------------------------------------------
+
+  #greet(): void {
+    const { locales, detectLanguage } = this.#deps;
+    this.#say("greeting", { log: false });
+    this.#say("menuDefault", { log: false });
+    if (detectLanguage) return;
+    for (const locale of locales.list.slice(1)) {
+      this.#say("menuOther", { locale, log: false });
+    }
+  }
+
+  /** Runs the model until it has nothing more to do, streaming every word straight to Twilio. */
+  async #answer(heardAt: number, thenSay?: PhraseKey): Promise<void> {
+    const turn: Turn = {
+      controller: new AbortController(),
+      spoken: "",
+      unsaved: "",
+      abandoned: false,
+    };
+    this.#turn = turn;
+    const signal = AbortSignal.any([
+      turn.controller.signal,
+      AbortSignal.timeout(MODEL_TIMEOUT_MS),
+    ]);
+    let measured = false;
+    try {
+      for (let step = 0; step < MAX_STEPS; step++) {
+        const calls: ToolCall[] = [];
+        const stream = this.#deps.llm.stream(
+          {
+            system: this.#systemPrompt(),
+            messages: this.#history,
+            tools: TOOLS,
+            language: this.#locale.id,
+          },
+          signal,
+        );
+        for await (const event of stream) {
+          if (turn.abandoned) return;
+          if (event.type === "tool") {
+            calls.push(event.call);
+            continue;
+          }
+          let token = forSpeech(event.text);
+          if (!token) continue;
+          if (turn.spoken && !turn.unsaved) token = ` ${token}`;
+          if (!measured) {
+            measured = true;
+            this.view.latencies.push(Math.round(performance.now() - heardAt));
+          }
+          turn.spoken += token;
+          turn.unsaved += token;
+          this.#emit({ type: "text", token, last: false, lang: this.#locale.code });
+        }
+        if (turn.abandoned) return;
+
+        // From here to the end of the loop nothing is asynchronous, so the history can never
+        // hold a tool call without its result.
+        const text = turn.unsaved.trim();
+        turn.unsaved = "";
+        if (calls.length === 0) {
+          if (text) this.#history.push({ role: "agent", text });
+          break;
+        }
+        const results: ToolResult[] = [];
+        this.#history.push({ role: "agent", text, calls }, { role: "tools", results });
+        const followUps: (() => void)[] = [];
+        for (const call of calls) {
+          const { result, isError = false, then } = this.#tryTool(call);
+          results.push({ id: call.id, text: result, isError });
+          if (then) followUps.push(then);
+        }
+        if (followUps.length > 0) {
+          // The line takes over with its own words.
+          this.#finishTurn(turn);
+          for (const followUp of followUps) followUp();
+          return;
+        }
+      }
+      if (!turn.spoken.trim()) throw new Error("The model said nothing");
+      this.#modelFailures = 0;
+      this.#finishTurn(turn);
+      if (thenSay) this.#say(thenSay);
+    } catch (error) {
+      if (turn.abandoned) return;
+      console.error(`[${this.callSid}] ${this.#deps.llm.name}: ${error}`);
+      if (turn.unsaved) this.#history.push({ role: "agent", text: turn.unsaved.trim() });
+      this.#finishTurn(turn);
+      this.#onModelFailure();
+    }
+  }
+
+  #onModelFailure(): void {
+    if (++this.#modelFailures < 2) this.#say("sayAgain");
+    else if (this.#deps.canTransfer) this.#toPerson();
+    else {
+      this.#say("technical");
+      // In an emergency the line stays open: the person on duty can still read along.
+      if (!this.view.emergency) this.#finish("done");
+    }
+  }
+
+  /** Every tool call gets an answer, even if it fails, so the conversation can go on. */
+  #tryTool(call: ToolCall): ToolOutcome {
+    try {
+      return this.#useTool(call);
+    } catch (error) {
+      console.error(`[${this.callSid}] ${call.name}: ${error}`);
+      return { result: "That failed. Nothing was saved or sent.", isError: true };
+    }
+  }
+
+  #useTool(call: ToolCall): ToolOutcome {
+    const input = call.input;
+    const field = (name: string) =>
+      typeof input[name] === "string" ? (input[name] as string).trim() : "";
+    const refuse = (result: string) => ({ result, isError: true });
+
+    switch (call.name) {
+      case "save_report": {
+        const category = CATEGORIES.find((c) => c === field("category"));
+        if (!category || !field("summary")) return refuse("category and summary are required.");
+        if (input.caller_confirmed !== true && !this.view.emergency) {
+          return refuse("Not saved. Read the report back and ask the caller if it is right.");
+        }
+        const known = this.view.report;
+        const report: Report = {
+          id: known?.id ?? newId("SL"),
+          callSid: this.callSid,
+          language: this.#locale.id,
+          savedAt: new Date().toISOString(),
+          category,
+          summary: field("summary"),
+          location: field("location") || (known?.location ?? ""),
+          employer: field("employer") || (known?.employer ?? ""),
+          callerName: field("caller_name") || (known?.callerName ?? ""),
+        };
+        this.#deps.store.saveReport(report);
+        this.#deps.log.append("report.saved", this.callSid, { report: report.id, category });
+        this.view.report = report;
+        this.#deps.onChange();
+        return { result: `Saved as ${report.id}. Saving does not send it to anyone.` };
+      }
+
+      case "request_send": {
+        const kind = ACTION_KINDS.find((k) => k === field("to"));
+        const report = this.view.report;
+        if (!kind) return refuse(`"to" must be one of ${ACTION_KINDS.join(", ")}.`);
+        if (!report) return refuse("There is no saved report yet. Save it first.");
+        if (this.#deps.brake.open(this.callSid)) {
+          return refuse("Another request is still waiting for a decision.");
+        }
+        if (kind === "sms" && !field("sms_text")) return refuse("sms_text is required.");
+        if (kind === "sms" && !/^\+\d{7,}$/.test(this.#callerPhone)) {
+          return refuse("The caller hides their number, so a text message is not possible.");
+        }
+        const includeName = input.include_name === true && report.callerName !== "";
+        const recipients: Record<ActionKind, string> = {
+          authority: "Labour inspectorate",
+          employer: report.employer || "Employer",
+          sms: this.#callerPhone,
+        };
+        this.#deps.brake.propose(this.callSid, {
+          kind,
+          includeName,
+          reportId: report.id,
+          recipient: recipients[kind],
+          text: kind === "sms" ? field("sms_text").slice(0, 300) : reportText(report, includeName),
+        });
+        return {
+          result: "The line is now asking the caller for a clear yes.",
+          then: () => this.#askConsent(kind, includeName),
+        };
+      }
+
+      case "emergency":
+        if (this.view.emergency) {
+          return { result: `The caller was told. The number is ${this.emergencyNumber}.` };
+        }
+        return {
+          result: "The line is telling the caller which number to call.",
+          then: () => this.#raiseEmergency("model"),
+        };
+
+      case "transfer_to_human":
+        return { result: "Connecting the caller to a person.", then: () => this.#toPerson() };
+
+      case "switch_language": {
+        const locale = this.#deps.locales.byTag(field("language"));
+        if (!locale) {
+          const offered = this.#deps.locales.list.map((l) => l.name).join(", ");
+          return refuse(`This line only offers ${offered}.`);
+        }
+        this.#useLanguage(locale);
+        return { result: `The call is now in ${locale.name}. Continue in ${locale.name}.` };
+      }
+
+      case "end_call":
+        if (this.view.emergency) return refuse("Never hang up during an emergency.");
+        return { result: "Saying goodbye.", then: () => this.#sayGoodbye() };
+
+      default:
+        return refuse(`There is no tool called ${call.name}.`);
+    }
+  }
+
+  #askConsent(kind: ActionKind, includeName: boolean): void {
+    // An emergency in the same breath has already cancelled the request.
+    if (!this.#deps.brake.open(this.callSid)) return;
+    this.#unclearAnswers = 0;
+    // The caller has to hear all of this, so talking over it does not cut it off.
+    const options = { interruptible: false };
+    this.#say(CONSEQUENCE[kind], options);
+    if (kind !== "sms") this.#say(includeName ? "withName" : "withoutName", options);
+    this.#say("askConsent", options);
+    this.#consentFrom = this.#heardAt;
+  }
+
+  #raiseEmergency(source: "words" | "model"): void {
+    this.view.emergency = true;
+    // The model may have asked to hang up in the same answer. Not now.
+    clearTimeout(this.#finishTimer);
+    this.#finishing = false;
+    if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") {
+      this.#deps.brake.cancel(this.callSid, "emergency");
+    }
+    this.#say("emergency", { interruptible: false });
+    this.#deps.log.append("call.emergency", this.callSid, {
+      number: this.emergencyNumber,
+      recognisedBy: source,
+    });
+    this.#deps.onChange();
+  }
+
+  #toPerson(): void {
+    this.#abandonTurn();
+    this.view.wantsPerson = true;
+    if (this.#deps.brake.open(this.callSid)?.state === "awaiting_caller") {
+      this.#deps.brake.cancel(this.callSid, "caller asked for a person");
+    }
+    if (this.#deps.canTransfer) {
+      this.#say("connecting", { interruptible: false });
+      this.#finish("human");
+    } else {
+      this.#say("callback");
+    }
+    this.#deps.onChange();
+    this.#deps.log.append("call.person_requested", this.callSid);
+  }
+
+  #sayGoodbye(): void {
+    if (this.view.emergency) return;
+    this.#say("goodbye", { interruptible: false });
+    this.#finish("done");
+  }
+
+  // --- Speaking ------------------------------------------------------------------------
+
+  #say(
+    key: PhraseKey,
+    options: { interruptible?: boolean; locale?: Locale; log?: boolean } = {},
+  ): void {
+    if (this.view.state !== "live") return;
+    const locale = options.locale ?? this.#locale;
+    const text = phrase(locale, key, this.emergencyNumber);
+    this.#emit({
+      type: "text",
+      token: text,
+      last: true,
+      lang: locale.code,
+      ...(options.interruptible === false ? { interruptible: false } : {}),
+    });
+    this.#countSpeakingTime(text);
+    this.#addLine("agent", text);
+    if (options.log !== false) this.#history.push({ role: "agent", text });
+  }
+
+  /** Says a fixed sentence now, or right after the answer that is being spoken. */
+  #announce(key: PhraseKey): void {
+    if (this.#turn) this.#queued.push(key);
+    else this.#say(key);
+  }
+
+  /** Closes the current stream of words, so Twilio knows that the sentence is complete. */
+  #finishTurn(turn: Turn): void {
+    if (this.#turn !== turn) return;
+    this.#turn = undefined;
+    if (turn.spoken) {
+      this.#emit({ type: "text", token: "", last: true, lang: this.#locale.code });
+      this.#addLine("agent", turn.spoken.trim());
+      this.#countSpeakingTime(turn.spoken);
+    }
+    for (const key of this.#queued.splice(0)) this.#say(key);
+  }
+
+  #abandonTurn(heard?: string): void {
+    const turn = this.#turn;
+    if (!turn) return;
+    this.#turn = undefined;
+    turn.abandoned = true;
+    turn.controller.abort();
+    const wholeAnswer = turn.unsaved === turn.spoken;
+    if (turn.spoken) {
+      this.#emit({ type: "text", token: "", last: true, lang: this.#locale.code });
+      this.#addLine("agent", `${(heard || turn.spoken).trim()} —`);
+    }
+    const unsaved = (wholeAnswer && heard ? heard : turn.unsaved).trim();
+    if (unsaved) this.#history.push({ role: "agent", text: unsaved });
+    for (const key of this.#queued.splice(0)) this.#say(key);
+  }
+
+  /** Ends the relay session once the last sentence has been spoken. */
+  #finish(reason: Handoff["reason"]): void {
+    this.#clearTimers();
+    this.#finishing = true;
+    const wait = Math.max(0, this.#heardAt - Date.now()) + 500;
+    this.#finishTimer = setTimeout(() => {
+      this.view.state = reason === "human" ? "with_person" : "ended";
+      this.#end(reason);
+      this.#deps.onChange();
+    }, wait);
+  }
+
+  #end(reason: Handoff["reason"]): void {
+    const handoff: Handoff = { reason, language: this.#locale.id };
+    this.#send({ type: "end", handoffData: JSON.stringify(handoff) });
+  }
+
+  async #hangUp(): Promise<void> {
+    if (this.#closed) return;
+    try {
+      await this.#deps.control.hangUp(this.callSid);
+      this.#deps.log.append("call.cut", this.callSid);
+    } catch (error) {
+      console.error(`[${this.callSid}] could not cut the call: ${error}`);
+    }
+  }
+
+  /** The only way for a sentence to reach the caller. */
+  #emit(message: ToTwilio): void {
+    if (this.#closed || this.view.state !== "live") return;
+    this.#send(message);
+  }
+
+  // --- Bookkeeping ---------------------------------------------------------------------
+
+  get #english(): Locale {
+    return this.#deps.locales.byId("en") ?? this.#locale;
+  }
+
+  #askedForLanguage(text: string): boolean {
+    if (normalise(text).split(" ").length > MAX_WORDS_TO_PICK_LANGUAGE) return false;
+    const locale = this.#deps.locales.list.find((l) => containsAny(text, l.spokenNames));
+    if (!locale) return false;
+    this.#useLanguage(locale);
+    this.#say("ready");
+    return true;
+  }
+
+  #useLanguage(locale: Locale | undefined): void {
+    if (!locale) return;
+    const isNew = locale !== this.#locale;
+    if (isNew || !this.#languageChosen) {
+      this.#deps.log.append("call.language", this.callSid, { language: locale.id });
+    }
+    this.#languageChosen = true;
+    this.#locale = locale;
+    this.view.language = locale.name;
+    // With detection, Twilio already listens for all languages at once.
+    if (isNew && !this.#deps.detectLanguage) {
+      this.#emit({ type: "language", ttsLanguage: locale.code, transcriptionLanguage: locale.code });
+    }
+    this.#deps.onChange();
+  }
+
+  #systemPrompt(): string {
+    const requests = this.#deps.brake.list.filter((a) => a.callSid === this.callSid);
+    return systemPrompt({
+      locale: this.#locale,
+      emergencyNumber: this.emergencyNumber,
+      emergency: this.view.emergency,
+      reportId: this.view.report?.id,
+      requests,
+    });
+  }
+
+  #countSpeakingTime(text: string): void {
+    const duration = text.length * this.#deps.timings.msPerCharacter;
+    this.#heardAt = Math.max(this.#heardAt, Date.now()) + duration;
+    this.#waitForCaller();
+  }
+
+  #callerIsHere(): void {
+    this.#silences = 0;
+    this.#waitForCaller();
+  }
+
+  /** Starts counting silence from the moment our own voice should be done. */
+  #waitForCaller(): void {
+    clearTimeout(this.#silenceTimer);
+    if (this.#finishing || this.view.state !== "live") return;
+    const wait = Math.max(0, this.#heardAt - Date.now()) + this.#deps.timings.silenceMs;
+    this.#silenceTimer = setTimeout(() => this.#onSilence(), wait);
+  }
+
+  #onSilence(): void {
+    const waitsForDuty = this.#deps.brake.open(this.callSid)?.state === "awaiting_duty";
+    if (this.#turn || waitsForDuty) {
+      this.#waitForCaller();
+      return;
+    }
+    // Someone in danger may not be able to speak. That line is never closed by us.
+    if (this.#silences++ === 0 || this.view.emergency) {
+      this.#say("silence");
+      return;
+    }
+    this.#say("silenceEnd", { interruptible: false });
+    this.#finish("done");
+  }
+
+  #clearTimers(): void {
+    clearTimeout(this.#silenceTimer);
+    clearTimeout(this.#finishTimer);
+    clearInterval(this.#holdTimer);
+  }
+
+  #addLine(who: TranscriptLine["who"], text: string): void {
+    this.view.transcript.push({ who, text, at: new Date().toISOString() });
+    this.#deps.onChange();
+  }
+
+  #note(text: string): void {
+    this.#addLine("note", text);
+  }
+}

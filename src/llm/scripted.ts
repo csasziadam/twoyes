@@ -1,0 +1,134 @@
+/**
+ * A stand-in for the language model, for tests and for the local demo.
+ *
+ * It follows a fixed path (listen, ask where, read back, save, offer to send) and picks the
+ * next step from keywords. It costs nothing, needs no network, and always answers the same.
+ * It speaks English and Polish. It is not used on real calls: MODE=live refuses it.
+ */
+import { setTimeout as sleep } from "node:timers/promises";
+import { containsAny } from "../text.ts";
+import type { LlmClient, LlmEvent, LlmRequest, Message, ToolCall } from "./types.ts";
+
+const ENGLISH = {
+  askWhere: "Okay. Where is this, and who do you work for?",
+  readBack: (facts: string) => `Let me read that back. You said: ${facts} Is that right?`,
+  correct: "Sorry. What should I change?",
+  saved:
+    "Good, that's saved. I can send it to the labour inspectorate, send it to your employer, or text you a summary. Or we just keep it here. What would you like?",
+  sms: (facts: string) => `SafeLine: we saved your report. You said: ${facts}`,
+  urgent: "Okay, I've passed that on to the person on duty. I'm staying on the line with you.",
+  legal: "I can't give legal advice, but I can connect you to a person. Would you like that?",
+  privacy: "Only the person on duty and whoever receives it.",
+  more: "Okay. What else happened?",
+};
+
+const POLISH: typeof ENGLISH = {
+  askWhere: "Rozumiem. Gdzie to jest i jaka firma tam zatrudnia?",
+  readBack: (facts) => `Powtórzę, co mam zapisane: ${facts} Czy to się zgadza?`,
+  correct: "Przepraszam. Co mam zmienić?",
+  saved:
+    "Dobrze, zapisane. Zgłoszenie może trafić do inspekcji pracy, do pracodawcy, albo mogę wysłać SMS z podsumowaniem. Może też zostać tylko u nas. Co wybieramy?",
+  sms: (facts) => `SafeLine: zgłoszenie jest zapisane. Treść: ${facts}`,
+  urgent: "Dobrze, osoba na dyżurze już to widzi. Zostaję na linii.",
+  legal: "Nie udzielam porad prawnych, ale mogę połączyć z człowiekiem. Czy tak zrobić?",
+  privacy: "Tylko osoba na dyżurze i odbiorca zgłoszenia.",
+  more: "Dobrze. Co jeszcze się stało?",
+};
+
+const WORDS = {
+  yes: ["yes", "yeah", "correct", "that's right", "right", "tak", "zgadza się", "dokładnie"],
+  no: ["no", "nope", "nothing", "that's all", "nie", "to wszystko", "dziękuję"],
+  authority: ["inspectorate", "inspector", "authority", "inspekcj*"],
+  employer: ["my employer", "the employer", "my boss", "the agency", "pracodawc*", "do firmy"],
+  sms: ["text", "text me", "sms", "message", "sms-em"],
+  legal: ["legal", "is it legal", "law", "sue", "legaln*", "prawo", "sąd*"],
+  privacy: ["who will see", "who sees", "who reads", "kto to zobaczy", "kto zobaczy"],
+};
+
+const CATEGORY_WORDS = {
+  pay: ["paid", "pay", "wages", "salary", "money", "wypłat*", "pensj*", "płac*", "pieniądz*"],
+  accommodation: ["room", "house", "heating", "mould", "bed", "pokój", "pokoju", "mieszkani*"],
+  transport: ["bus", "van", "driver", "lift", "transport", "busa", "kierowc*", "dojazd*"],
+  shift: ["shift", "shifts", "hours", "rota", "zmian*", "godzin*", "grafik*"],
+};
+
+interface Step {
+  text?: string;
+  tool?: { name: string; input: Record<string, unknown> };
+}
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What the caller said since the last saved report, apart from plain yes and no. */
+function factsOf(messages: readonly Message[]): string[] {
+  const facts: string[] = [];
+  for (const message of messages) {
+    if (message.role !== "caller") continue;
+    if (message.text.split(" ").length > 3) facts.push(sentence(message.text));
+  }
+  return facts;
+}
+
+function nextStep({ system, messages, language }: LlmRequest): Step {
+  const say = language === "pl" ? POLISH : ENGLISH;
+  const last = messages.at(-1);
+  const heard = messages.findLast((m) => m.role === "caller")?.text ?? "";
+  const agentSaid = messages.findLast((m) => m.role === "agent")?.text ?? "";
+  const facts = factsOf(messages);
+  const summary = facts.slice(0, 2).join(" ");
+  const saved = !system.includes("No report is saved yet");
+
+  if (system.includes("This is an emergency")) {
+    // Short answers such as "okay, I am waiting" add nothing to the report.
+    const isNews = facts.at(-1)?.startsWith(heard);
+    if (last?.role === "tools" || !isNews) return { text: say.urgent };
+    const input = { category: "urgent", summary: facts.join(" "), location: heard };
+    return { tool: { name: "save_report", input: { ...input, caller_confirmed: false } } };
+  }
+  if (last?.role === "tools") return { text: say.saved };
+  if (containsAny(heard, WORDS.legal)) return { text: say.legal };
+  if (containsAny(heard, WORDS.privacy)) return { text: say.privacy };
+
+  if (saved) {
+    for (const to of ["authority", "employer", "sms"] as const) {
+      if (!containsAny(heard, WORDS[to])) continue;
+      const input = to === "sms" ? { to, sms_text: say.sms(summary) } : { to };
+      return { tool: { name: "request_send", input } };
+    }
+    if (containsAny(heard, WORDS.no)) return { tool: { name: "end_call", input: {} } };
+    return { text: say.more };
+  }
+
+  if (agentSaid.includes(say.readBack("").slice(0, 15))) {
+    if (!containsAny(heard, WORDS.yes)) return { text: say.correct };
+    const category =
+      Object.entries(CATEGORY_WORDS).find(([, words]) => containsAny(summary, words))?.[0] ??
+      "other";
+    const [what = summary, where = ""] = facts;
+    const input = { category, summary: what, location: where, caller_confirmed: true };
+    return { tool: { name: "save_report", input } };
+  }
+  return { text: facts.length < 2 ? say.askWhere : say.readBack(summary) };
+}
+
+export class ScriptedClient implements LlmClient {
+  readonly name = "scripted model";
+  readonly #wordDelayMs: number;
+  #calls = 0;
+
+  constructor(wordDelayMs = 15) {
+    this.#wordDelayMs = wordDelayMs;
+  }
+
+  async *stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent> {
+    const { text, tool } = nextStep(request);
+    for (const word of text?.split(/(?<= )/) ?? []) {
+      await sleep(this.#wordDelayMs, undefined, { signal });
+      yield { type: "text", text: word };
+    }
+    if (tool) {
+      const call: ToolCall = { id: `call-${++this.#calls}`, ...tool };
+      yield { type: "tool", call };
+    }
+  }
+}

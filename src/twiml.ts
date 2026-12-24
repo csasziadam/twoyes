@@ -1,0 +1,122 @@
+/**
+ * TwiML for the start and the end of a call.
+ * Source: https://www.twilio.com/docs/voice/twiml/connect/conversationrelay
+ */
+import twilio from "twilio";
+import type { Config } from "./config.ts";
+import { type EmergencyNumber, type Locales, type PhraseKey, phrase } from "./locales.ts";
+import type { Handoff } from "./relay.ts";
+
+type VoiceResponse = InstanceType<typeof twilio.twiml.VoiceResponse>;
+type RelayAttributes = NonNullable<
+  Parameters<ReturnType<VoiceResponse["connect"]>["conversationRelay"]>[0]
+>;
+
+export function relayUrl(publicUrl: string): string {
+  return `${publicUrl.replace(/^http/, "ws")}/relay`;
+}
+
+/** Answers an incoming call by handing it to our WebSocket. */
+export function startTwiml(config: Config, locales: Locales, isRetry = false): string {
+  const response = new twilio.twiml.VoiceResponse();
+  const connect = response.connect({
+    action: `${config.publicUrl}/voice/after${isRetry ? "?retry=1" : ""}`,
+    method: "POST",
+  });
+  // A retry means Twilio refused the settings for language detection. The menu needs none.
+  const detect = config.languageMode === "detect" && !isRetry;
+  const first = locales.default;
+
+  // Attribute names and values follow Twilio's reference, not the helper library's types,
+  // which lag behind it (for example "none|dtmf|speech|any" is typed as a boolean).
+  const attributes: Record<string, string> = {
+    url: relayUrl(config.publicUrl),
+    ttsProvider: "ElevenLabs",
+    voice: first.voice,
+    ttsLanguage: first.code,
+    transcriptionProvider: "Deepgram",
+    transcriptionLanguage: detect ? "multi" : first.code,
+    speechModel: detect ? config.detectModel : first.speechModel,
+    dtmfDetection: "true",
+    interruptible: "any",
+    interruptSensitivity: "medium",
+    ignoreBackchannel: "true",
+    echoPromptFiltering: "true",
+    reportInputDuringAgentSpeech: "dtmf",
+  };
+  // Flux has its own turn detection, Twilio's does not apply to it.
+  if (!detect && config.turnDetection) attributes.turnDetection = "true";
+
+  const relay = connect.conversationRelay(attributes as unknown as RelayAttributes);
+  for (const locale of locales.list) {
+    relay.language({
+      code: locale.code,
+      ttsProvider: "ElevenLabs",
+      voice: locale.voice,
+      // In detect mode the listed languages only serve as hints for Flux.
+      ...(detect ? {} : { transcriptionProvider: "Deepgram", speechModel: locale.speechModel }),
+    });
+  }
+  return response.toString();
+}
+
+/** Twilio's code for an invalid provider, model, voice or language combination. */
+const INVALID_PARAMETER = "64101";
+
+export interface AfterCall {
+  handoff: Handoff | undefined;
+  emergencyNumber: EmergencyNumber;
+  sessionStatus?: string | undefined;
+  errorCode?: string | undefined;
+  isRetry?: boolean;
+}
+
+/** What Twilio does once the relay session is over. */
+export function afterTwiml(config: Config, locales: Locales, call: AfterCall): string {
+  const { handoff, emergencyNumber } = call;
+  if (
+    call.sessionStatus === "failed" &&
+    call.errorCode === INVALID_PARAMETER &&
+    config.languageMode === "detect" &&
+    !call.isRetry &&
+    !handoff
+  ) {
+    return startTwiml(config, locales, true);
+  }
+
+  const response = new twilio.twiml.VoiceResponse();
+  const locale = locales.byId(handoff?.language ?? "") ?? locales.default;
+  const say = (key: PhraseKey) => {
+    const voice = { language: locale.code, voice: locale.sayVoice } as never;
+    response.say(voice, phrase(locale, key, emergencyNumber));
+  };
+
+  if (handoff?.reason === "stopped") {
+    say("stopped");
+  } else if (handoff?.reason === "human" && config.dutyPhone) {
+    const action = `${config.publicUrl}/voice/dialled?language=${locale.id}`;
+    response.dial({ action, method: "POST", timeout: 25 }, config.dutyPhone);
+    return response.toString();
+  } else if (call.sessionStatus === "failed") {
+    say("technical");
+  }
+  response.hangup();
+  return response.toString();
+}
+
+/** After we tried to connect the caller to the person on duty. */
+export function dialledTwiml(
+  locales: Locales,
+  languageId: string,
+  dialStatus: string,
+  emergencyNumber: EmergencyNumber,
+): string {
+  const response = new twilio.twiml.VoiceResponse();
+  if (dialStatus !== "completed") {
+    const locale = locales.byId(languageId) ?? locales.default;
+    const voice = { language: locale.code, voice: locale.sayVoice } as never;
+    response.say(voice, phrase(locale, "nobodyAnswered", emergencyNumber));
+  }
+  response.hangup();
+  return response.toString();
+}
