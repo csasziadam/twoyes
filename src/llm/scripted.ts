@@ -102,7 +102,9 @@ function nextStep({ system, messages, language }: LlmRequest): Step {
       const input = to === "sms" ? { to, sms_text: say.sms(summary) } : { to };
       return { tool: { name: "request_send", input } };
     }
-    if (containsAny(heard, WORDS.no)) return { tool: { name: "end_call", input: {} } };
+    // A long sentence with a "not" in it is news, not a no.
+    const isShort = heard.split(" ").length <= 5;
+    if (isShort && containsAny(heard, WORDS.no)) return { tool: { name: "end_call", input: {} } };
     return { text: say.more };
   }
 

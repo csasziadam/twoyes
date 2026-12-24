@@ -79,7 +79,7 @@ to a number of your Twilio account and `CALL_TO` to your own phone, then:
 
 ```sh
 npm run callme              # checks the account, the numbers and the address, and calls nobody
-npm run callme -- --call    # the same, and then one real call, which costs money
+npm run callme -- --call    # the same, and after Enter one real call, which costs money
 ```
 
 It places one call and never tries again. Afterwards it shows how long the caller waited for each

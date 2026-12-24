@@ -2,8 +2,9 @@
  * Lets the line call you, for a first test with a real phone.
  *
  *   node --env-file=.env src/callme.ts          checks the settings and calls nobody
- *   node --env-file=.env src/callme.ts --call   the same, and then one real call
+ *   node --env-file=.env src/callme.ts --call   the same, and after Enter one real call
  */
+import { createInterface } from "node:readline/promises";
 import { startApp } from "./app.ts";
 import { loadConfig } from "./config.ts";
 import { createControl } from "./control.ts";
@@ -19,6 +20,12 @@ const numbers = { from: process.env.CALL_FROM ?? "", to: process.env.CALL_TO ?? 
 const app = await startApp(config);
 const account = twilioAccount(accountSid, authToken);
 let running: string | undefined;
+
+/** False if there is nobody to press it, for example because the input is closed. */
+async function enterPressed(): Promise<boolean> {
+  for await (const _line of createInterface({ input: process.stdin })) return true;
+  return false;
+}
 
 async function quit(code: number): Promise<never> {
   if (running) {
@@ -42,6 +49,11 @@ if (!process.argv.includes("--call")) {
 }
 
 console.log(`Duty console: ${app.dutyUrl}`);
+console.log("Open it and type your name. Then press Enter here, and your phone rings.");
+if (!(await enterPressed())) {
+  console.log("Nobody was called.");
+  await quit(1);
+}
 let shown = 0;
 app.line.on("change", () => {
   const lines = (running && app.line.call(running)?.view.transcript) || [];

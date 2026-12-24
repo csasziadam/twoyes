@@ -29,7 +29,8 @@ export interface TwilioAccount {
   callStatus(callSid: string): Promise<string>;
 }
 
-const RING_SECONDS = 30;
+/** Short, so that voicemail does not pick up. */
+const RING_SECONDS = 20;
 const POLL_MS = 2_000;
 const REACH_MS = 10_000;
 /** Twilio cuts the call itself if our own time limit should ever fail. */
