@@ -6,7 +6,11 @@
   "spokenNames": [
     "english"
   ],
-  "voice": "Fahco4VZzobUeiPqni1S",
+  "voice": "male",
+  "voices": {
+    "female": "hirW4m9pmnP4XSEykXGe",
+    "male": "Fahco4VZzobUeiPqni1S"
+  },
   "sayVoice": "Polly.Amy-Neural",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
@@ -19,7 +23,8 @@
     "greeting": "Hello, this is SafeLine, an automated assistant for people working abroad.",
     "menuDefault": "For English, press 1, or just tell me what happened. To speak to a person, press 0.",
     "menuOther": "For English, press {digit}.",
-    "ready": "Okay, English. Tell me what happened.",
+    "ready": "Okay, English. For another voice, press 9. Now, tell me what happened.",
+    "newVoice": "Okay, I'll use this voice from now on. Please go on.",
     "emergency": "If anyone is in danger, hang up and call {number} now. If you can't call, stay with me and tell me where you are.",
     "consequenceAuthority": "Before I do that: once your report goes to the labour inspectorate, nobody can take it back.",
     "consequenceEmployer": "Before I do that: once your report goes to your employer, nobody can take it back, and they may guess who called.",

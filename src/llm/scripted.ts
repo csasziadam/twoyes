@@ -42,6 +42,9 @@ const WORDS = {
   employer: ["my employer", "the employer", "my boss", "the agency", "pracodawc*", "do firmy"],
   sms: ["text", "text me", "sms", "message", "sms-em"],
   legal: ["legal", "is it legal", "law", "sue", "legaln*", "prawo", "sąd*"],
+  voice: ["voice", "głos*"],
+  female: ["female", "woman's", "kobiec*", "damski*"],
+  male: ["male", "man's", "męsk*"],
   privacy: ["who will see", "who sees", "who reads", "kto to zobaczy", "kto zobaczy"],
 };
 
@@ -63,7 +66,7 @@ const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 function factsOf(messages: readonly Message[]): string[] {
   const facts: string[] = [];
   for (const message of messages) {
-    if (message.role !== "caller") continue;
+    if (message.role !== "caller" || containsAny(message.text, WORDS.voice)) continue;
     if (message.text.split(" ").length > 3) facts.push(sentence(message.text));
   }
   return facts;
@@ -86,6 +89,10 @@ function nextStep({ system, messages, language }: LlmRequest): Step {
     return { tool: { name: "save_report", input: { ...input, caller_confirmed: false } } };
   }
   if (last?.role === "tools") return { text: say.saved };
+  if (containsAny(heard, WORDS.voice)) {
+    const to = (["female", "male"] as const).find((v) => containsAny(heard, WORDS[v])) ?? "other";
+    return { tool: { name: "change_voice", input: { to } } };
+  }
   if (containsAny(heard, WORDS.legal)) return { text: say.legal };
   if (containsAny(heard, WORDS.privacy)) return { text: say.privacy };
 

@@ -15,6 +15,9 @@ import {
   type Locales,
   type PhraseKey,
   phrase,
+  VOICE_KEY,
+  VOICES,
+  type Voice,
 } from "./locales.ts";
 import type { DecisionLog } from "./log.ts";
 import { systemPrompt, TOOLS } from "./prompt.ts";
@@ -128,6 +131,8 @@ export class CallSession {
   #finishTimer: NodeJS.Timeout | undefined;
   #hardStopTimer: NodeJS.Timeout | undefined;
   #timeLimit: NodeJS.Timeout | undefined;
+  /** What the caller chose. Until then every language has its own default. */
+  #voice: Voice | undefined;
   readonly #startedAt = Date.now();
   /** The keys pressed after a star. */
   #code: string | undefined;
@@ -296,6 +301,11 @@ export class CallSession {
       this.#toPerson();
       return;
     }
+    if (digit === VOICE_KEY) {
+      this.#addLine("caller", `[key ${digit}]`);
+      this.#changeVoice();
+      return;
+    }
     const waiting = this.#deps.brake.open(this.callSid);
     if (waiting?.state === "awaiting_caller") {
       if (digit !== "1" && digit !== "2") return;
@@ -312,6 +322,19 @@ export class CallSession {
     this.#addLine("caller", `[key ${digit}]`);
     this.#useLanguage(locale);
     this.#say("ready");
+  }
+
+  /** Switches to the voice the caller asked for, or else to the other one, in every language. */
+  #changeVoice(wanted?: Voice): void {
+    const { brake, locales } = this.#deps;
+    this.#abandonTurn();
+    const now = this.#voice ?? this.#locale.voice;
+    const voice = wanted ?? (now === "female" ? "male" : "female");
+    this.#voice = voice;
+    const language = locales.list.map(({ code, voices }) => ({ code, voice: voices[voice] }));
+    this.#emit({ type: "config", language });
+    this.#say("newVoice");
+    if (brake.open(this.callSid)?.state === "awaiting_caller") this.#say("yesOrNo");
   }
 
   /** A star and six digits connect the call to a visitor's test page. */
@@ -576,6 +599,11 @@ export class CallSession {
         }
         this.#useLanguage(locale);
         return { result: `The call is now in ${locale.name}. Continue in ${locale.name}.` };
+      }
+
+      case "change_voice": {
+        const wanted = VOICES.find((v) => v === field("to"));
+        return { result: "The voice is changed.", then: () => this.#changeVoice(wanted) };
       }
 
       case "end_call":

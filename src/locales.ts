@@ -8,6 +8,7 @@ export const PHRASE_KEYS = [
   "menuDefault",
   "menuOther",
   "ready",
+  "newVoice",
   "emergency",
   "consequenceAuthority",
   "consequenceEmployer",
@@ -47,6 +48,12 @@ export type PhraseKey = (typeof PHRASE_KEYS)[number];
 export const EMERGENCY_NUMBERS = ["112", "999"] as const;
 export type EmergencyNumber = (typeof EMERGENCY_NUMBERS)[number];
 
+export const VOICES = ["female", "male"] as const;
+export type Voice = (typeof VOICES)[number];
+
+/** Works during the whole call, so no language can have it as its own key. */
+export const VOICE_KEY = "9";
+
 export interface Locale {
   /** Short id used in ENABLED_LANGUAGES, for example "pl". */
   id: string;
@@ -58,8 +65,10 @@ export interface Locale {
   digit: string;
   /** What a caller may say to ask for this language. */
   spokenNames: string[];
-  /** ElevenLabs voice ID from Twilio's default voice table. */
-  voice: string;
+  /** The voice a call starts with. */
+  voice: Voice;
+  /** ElevenLabs voice IDs of native speakers, from the voice list in Twilio's documentation. */
+  voices: Record<Voice, string>;
   /** Voice for the one sentence after a STOP. By then the relay session is already closed. */
   sayVoice: string;
   /** Deepgram model used when the language is chosen, not detected. */
@@ -121,7 +130,6 @@ const TEXT_FIELDS = [
   "code",
   "name",
   "digit",
-  "voice",
   "sayVoice",
   "speechModel",
   "style",
@@ -135,6 +143,10 @@ export function validateLocale(raw: unknown, source: string): Locale {
   }
   for (const key of ["spokenNames", "yes", "no", "hedge", "emergency", "human"] as const) {
     if (!Array.isArray(locale[key]) || locale[key].length === 0) problems.push(key);
+  }
+  if (!VOICES.includes(locale.voice)) problems.push("voice");
+  for (const voice of VOICES) {
+    if (!locale.voices?.[voice]) problems.push(`voices.${voice}`);
   }
   for (const number of EMERGENCY_NUMBERS) {
     if (!locale.spokenNumbers?.[number]) problems.push(`spokenNumbers.${number}`);

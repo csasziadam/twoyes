@@ -1,6 +1,6 @@
 import { ACTION_KINDS, type ActionKind, type Approval, type ApprovalState } from "./brake.ts";
 import type { ToolSpec } from "./llm/types.ts";
-import type { EmergencyNumber, Locale } from "./locales.ts";
+import { type EmergencyNumber, type Locale, VOICES } from "./locales.ts";
 import { CATEGORIES } from "./store.ts";
 
 const RULES = `You answer the phone for SafeLine, a line for people who work abroad. Callers report problems with their housing, transport to work, pay, shifts, or something urgent. Many are tired, worried, and speaking in a noisy place. The line has already greeted the caller.
@@ -10,7 +10,7 @@ How you speak
 - Ask one question at a time, never two in one sentence. Do not repeat what the caller already told you.
 - No lists, no symbols, no slashes, no formatting. Write numbers the way a person would say them.
 - Be calm and friendly, and get to the point. Do not open with "I'm sorry to hear that", and do not thank or praise the caller for an answer.
-- Use wording that does not assume the caller's gender.
+- Use wording that does not assume the caller's gender, and none that gives you one. The caller can switch between a female and a male voice.
 - You are an automated assistant. Say so plainly if anyone asks.
 
 What you do
@@ -139,6 +139,15 @@ export const TOOLS: ToolSpec[] = [
       type: "object",
       properties: { language: text('Two-letter code, for example "pl".') },
       required: ["language"],
+    },
+  },
+  {
+    name: "change_voice",
+    description: "The caller asks for another voice, for example a female one.",
+    input: {
+      type: "object",
+      properties: { to: { type: "string", enum: [...VOICES, "other"] } },
+      required: ["to"],
     },
   },
   {

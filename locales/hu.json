@@ -8,7 +8,11 @@
     "magyar",
     "magyarul"
   ],
-  "voice": "TumdjBNWanlT3ysvclWh",
+  "voice": "male",
+  "voices": {
+    "female": "E8fGKK3OUNrGTdmkyRdt",
+    "male": "TumdjBNWanlT3ysvclWh"
+  },
   "sayVoice": "Google.hu-HU-Wavenet-B",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
@@ -21,7 +25,8 @@
     "greeting": "Jó napot, ez a SafeLine, automata telefonvonal külföldön dolgozóknak.",
     "menuDefault": "Magyarul: nyomja meg a négyes gombot, vagy mondja el, mi történt.",
     "menuOther": "Magyarul: nyomja meg ezt a gombot: {digit}.",
-    "ready": "Rendben, magyarul beszélünk. Mi történt?",
+    "ready": "Rendben, magyarul beszélünk. Másik hanghoz nyomja meg a kilences gombot. Mi történt?",
+    "newVoice": "Rendben, mostantól ezen a hangon beszélek. Kérem, folytassa.",
     "emergency": "Ha bárki veszélyben van, tegye le, és azonnal hívja ezt a számot: {number}. Ha nem tud telefonálni, maradjon vonalban, és mondja meg, hol van.",
     "consequenceAuthority": "Előbb egy fontos dolog: ha a bejelentés elment a munkaügyi felügyeletnek, azt már senki nem tudja visszavonni.",
     "consequenceEmployer": "Előbb egy fontos dolog: ha a bejelentés elment a munkáltatónak, azt már senki nem tudja visszavonni, és a munkáltató kitalálhatja, ki telefonált.",

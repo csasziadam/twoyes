@@ -1,6 +1,7 @@
 /**
  * The Conversation Relay WebSocket protocol.
- * Source: https://www.twilio.com/docs/voice/conversationrelay/websocket-messages
+ * Sources: https://www.twilio.com/docs/voice/conversationrelay/websocket-messages
+ * and, for `config`, https://www.twilio.com/docs/voice/conversationrelay/dynamic-configuration
  */
 
 export interface SetupMessage {
@@ -44,6 +45,7 @@ export type FromTwilio =
 export type ToTwilio =
   | { type: "text"; token: string; last: boolean; lang: string; interruptible?: boolean }
   | { type: "language"; ttsLanguage: string; transcriptionLanguage: string }
+  | { type: "config"; language: { code: string; voice: string }[] }
   | { type: "end"; handoffData: string };
 
 /** Why the session ended. Travels through Twilio and comes back on the <Connect> action URL. */

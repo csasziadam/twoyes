@@ -11,6 +11,8 @@ export interface PhoneLine {
   text: string;
   lang: string;
   interruptible: boolean;
+  /** The voice ID Twilio would speak with. */
+  voice?: string;
 }
 
 export interface PhoneOptions {
@@ -27,6 +29,7 @@ export interface PhoneOptions {
 const ALLOWED: Record<string, string[]> = {
   text: ["type", "token", "last", "lang", "interruptible", "preemptible"],
   language: ["type", "ttsLanguage", "transcriptionLanguage"],
+  config: ["type", "language", "session"],
   end: ["type", "handoffData"],
 };
 
@@ -50,6 +53,8 @@ export class FakePhone {
   /** Missing if the line did not take the call. */
   #socket: WebSocket | undefined;
   #actionUrl = "";
+  /** The voice of each language, as Twilio would have it at this moment. */
+  readonly #voices = new Map<string, string>();
   #sentence = "";
   #read = 0;
   #handoffData: string | undefined;
@@ -154,6 +159,11 @@ export class FakePhone {
     }
     const attribute = (name: string) =>
       twiml.match(new RegExp(` ${name}="([^"]*)"`))?.[1]?.replaceAll("&amp;", "&") ?? "";
+    for (const [, code = "", voice = ""] of twiml.matchAll(
+      /<Language code="([^"]*)"[^>]* voice="([^"]*)"/g,
+    )) {
+      this.#voices.set(code, voice);
+    }
     this.#actionUrl = attribute("action");
     this.listensFor = attribute("transcriptionLanguage");
     const url = attribute("url");
@@ -192,7 +202,11 @@ export class FakePhone {
       const text = this.#sentence.trim();
       this.#sentence = "";
       const { lang = "", interruptible = true } = message;
-      if (text) this.#add({ who: "agent", text, lang, interruptible });
+      if (text) {
+        this.#add({ who: "agent", text, lang, interruptible, voice: this.#voices.get(lang) });
+      }
+    } else if (message.type === "config") {
+      for (const { code, voice } of message.language) this.#voices.set(code, voice);
     } else if (message.type === "language") {
       this.listensFor = message.transcriptionLanguage;
     } else if (message.type === "end") {

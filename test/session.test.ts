@@ -424,3 +424,24 @@ test("a yes that was pressed inside a phone code is not a yes to sending", async
   assert.equal(c.approval()?.state, "awaiting_caller");
   c.line.close();
 });
+
+test("the caller can change the voice at any time, for every language", async () => {
+  const c = call([[SAVE], ["Saved."], [SEND], [tool("change_voice", { to: "female" })]]);
+  const voices = () => c.sent.filter((m) => m.type === "config").at(-1)?.language;
+  const { list } = c.line.locales;
+  c.press("9");
+  assert.deepEqual(voices(), list.map((l) => ({ code: l.code, voice: l.voices.female })));
+  assert.match(c.speech(), /^<config>Okay, I'll use this voice/, "the new voice says so itself");
+  c.press("9");
+  assert.deepEqual(voices(), list.map((l) => ({ code: l.code, voice: l.voices.male })));
+
+  await c.says("Yes, that is right.");
+  await c.says("Send it to the inspectorate.");
+  assert.equal(c.approval()?.state, "awaiting_caller");
+  c.sent.length = 0;
+  await c.says("Could I have a woman's voice instead?");
+  assert.equal(voices()?.[0]?.voice, list[0]!.voices.female);
+  assert.match(c.speech(), /this voice.*Say yes or no/, "the open question is asked again");
+  assert.equal(c.approval()?.state, "awaiting_caller", "changing the voice is not an answer");
+  c.line.close();
+});

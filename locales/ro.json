@@ -9,7 +9,11 @@
     "românește",
     "romana"
   ],
-  "voice": "OlBp4oyr3FBAGEAtJOnU",
+  "voice": "male",
+  "voices": {
+    "female": "neZC2DQ42NvDV1SyoMxN",
+    "male": "OlBp4oyr3FBAGEAtJOnU"
+  },
   "sayVoice": "Google.ro-RO-Wavenet-B",
   "speechModel": "nova-3-general",
   "spokenNumbers": {
@@ -22,7 +26,8 @@
     "greeting": "Bună ziua, aici SafeLine, o linie telefonică automată pentru cei care lucrează în străinătate.",
     "menuDefault": "Pentru română, apăsați 3 sau spuneți direct ce s-a întâmplat.",
     "menuOther": "Pentru română, apăsați {digit}.",
-    "ready": "Bine, vorbim în română. Ce s-a întâmplat?",
+    "ready": "Bine, vorbim în română. Pentru o altă voce, apăsați 9. Ce s-a întâmplat?",
+    "newVoice": "Bine, de acum vorbesc cu această voce. Vă rog să continuați.",
     "emergency": "Dacă cineva este în pericol, închideți și sunați imediat la {number}. Dacă nu puteți suna, rămâneți la telefon și spuneți-mi unde sunteți.",
     "consequenceAuthority": "Mai întâi ceva important: după ce sesizarea ajunge la inspecția muncii, nimeni nu o mai poate retrage.",
     "consequenceEmployer": "Mai întâi ceva important: după ce sesizarea ajunge la angajator, nimeni nu o mai poate retrage, iar angajatorul poate ghici cine a sunat.",

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { test } from "node:test";
 import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
-import { loadLocales, phrase, readLocaleFiles, validateLocale } from "../src/locales.ts";
+import { loadLocales, phrase, readLocaleFiles, VOICE_KEY, validateLocale } from "../src/locales.ts";
 import { containsPhrase, forSpeech, maskPhone, readAnswer } from "../src/text.ts";
 
 const DIR = join(import.meta.dirname, "..", "locales");
@@ -78,8 +78,11 @@ test("every language has every sentence, voice and word list", () => {
   assert.deepEqual(all.map((l) => l.id).sort(), ["en", "hu", "nl", "pl", "ro"]);
   assert.equal(new Set(all.map((l) => l.digit)).size, all.length, "digits are unique");
   for (const l of all) {
-    // 0 is a person, and every sentence must be complete once the numbers are filled in.
-    assert.notEqual(l.digit, "0");
+    // 0 is a person and 9 the other voice. Every sentence must be complete once the numbers are
+    // filled in, and the caller has to hear which key changes the voice.
+    assert.ok(!["0", VOICE_KEY].includes(l.digit), l.id);
+    assert.notEqual(l.voices.female, l.voices.male, l.id);
+    assert.match(l.phrases.ready, /9|kilences/, l.id);
     for (const key of Object.keys(l.phrases) as (keyof typeof l.phrases)[]) {
       assert.doesNotMatch(phrase(l, key, "112"), /[{}]/, `${l.id}.${key}`);
     }

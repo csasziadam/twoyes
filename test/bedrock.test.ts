@@ -7,7 +7,7 @@ import { TOOLS } from "../src/prompt.ts";
 
 test("messages take turns and start with the user", () => {
   const messages = toBedrockMessages([
-    { role: "agent", text: "Okay, English. Tell me what happened." },
+    { role: "agent", text: "Okay, English. Now, tell me what happened." },
     { role: "caller", text: "They did not pay me." },
     { role: "agent", text: "", calls: [{ id: "t1", name: "save_report", input: { a: 1 } }] },
     { role: "tools", results: [{ id: "t1", text: "Saved.", isError: false }] },

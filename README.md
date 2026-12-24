@@ -18,7 +18,8 @@ Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude
 5. The caller hears what was decided.
 
 The caller can interrupt at any time, except while hearing the emergency number or what cannot be
-undone. Key 0 always asks for a person.
+undone. Key 0 always asks for a person. Key 9 switches between a female and a male voice, and asking
+for one works too.
 
 SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
 the number in `DUTY_PHONE`.
@@ -52,7 +53,7 @@ duty.
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Type check, tests, and eight complete simulated calls |
+| `npm run check` | Type check, tests, and nine complete simulated calls |
 | `npm start` | Starts the line and the duty console |
 | `npm run call` | Calls the running line from a second terminal: you type, it answers |
 
@@ -109,10 +110,10 @@ once. An answer that has already begun is never started again.
 
 ## Languages
 
-Each language is one file in [`locales/`](locales): fixed sentences, voice, word lists, and how to
-address the caller. English and Polish are switched on. Romanian, Hungarian and Dutch are ready to
-be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check every file
-(`nativeReviewed`).
+Each language is one file in [`locales/`](locales): fixed sentences, a female and a male voice, word
+lists, and how to address the caller. English and Polish are switched on. Romanian, Hungarian and
+Dutch are ready to be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check
+every file (`nativeReviewed`), and listen to both voices.
 
 By default the caller picks a language, because each language then gets a speech model that knows it.
 `LANGUAGE_MODE=detect` uses Deepgram Flux to recognise the language instead. Polish, Romanian and

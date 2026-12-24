@@ -32,7 +32,7 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
   const attributes: Record<string, string> = {
     url: relayUrl(config.publicUrl),
     ttsProvider: "ElevenLabs",
-    voice: first.voice,
+    voice: first.voices[first.voice],
     ttsLanguage: first.code,
     transcriptionProvider: "Deepgram",
     transcriptionLanguage: detect ? "multi" : first.code,
@@ -52,7 +52,7 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
     relay.language({
       code: locale.code,
       ttsProvider: "ElevenLabs",
-      voice: locale.voice,
+      voice: locale.voices[locale.voice],
       // In detect mode the listed languages only serve as hints for Flux.
       ...(detect ? {} : { transcriptionProvider: "Deepgram", speechModel: locale.speechModel }),
     });

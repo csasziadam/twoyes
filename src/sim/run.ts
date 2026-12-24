@@ -11,6 +11,7 @@ import { type Env, loadConfig } from "../config.ts";
 import { FallbackClient } from "../llm/fallback.ts";
 import { ScriptedClient } from "../llm/scripted.ts";
 import type { LlmClient } from "../llm/types.ts";
+import { readLocaleFiles } from "../locales.ts";
 import { FakeOfficer } from "./officer.ts";
 import { FakePhone, type PhoneOptions } from "./phone.ts";
 
@@ -29,6 +30,9 @@ interface Setup {
   env?: Env;
   llm?: LlmClient;
 }
+
+const LOCALES = readLocaleFiles(join(import.meta.dirname, "..", "..", "locales"));
+const locale = (id: string) => LOCALES.find((l) => l.id === id)!;
 
 const ACCESS_CODE = "simulated-visit";
 
@@ -195,6 +199,26 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("the duty console marks it as a test", (await officer.state()).calls[0]?.isTest === true);
     check("the visitor presses STOP", (await mine.page.stop(phone.callSid)) === 200);
     check("the call is stopped", (await phone.ends()).includes("has stopped this call"));
+  },
+
+  async "The caller changes the voice, with a key and by asking"({ dial, check }) {
+    const english = locale("en").voices;
+    const polish = locale("pl").voices;
+    const phone = await dial();
+    const greeting = await phone.hears(/automated assistant/);
+    check("the call starts at once, with the default voice", greeting.voice === english.male);
+    phone.press("1");
+    await phone.hears(/press 9/);
+    phone.press("9");
+    check("key 9 gives the other voice", (await phone.hears(/this voice/)).voice === english.female);
+    phone.say("They haven't paid me for three weeks.");
+    check("the voice stays", (await phone.hears(/Where is this/)).voice === english.female);
+    phone.press("2");
+    check("in the next language too", (await phone.hears(/Co się stało/)).voice === polish.female);
+    phone.say("Poproszę męski głos.");
+    check("asking for it works as well", (await phone.hears(/tym głosem/)).voice === polish.male);
+    phone.hangUp();
+    await phone.ends();
   },
 
   async "Polish: the first model hangs, the backup answers"({ dial, check }) {
