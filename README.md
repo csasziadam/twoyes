@@ -16,7 +16,7 @@ simulator so far; [FINDINGS.md](FINDINGS.md) says which parts.
 
 I built this on my own, with Claude Code, and paid for the calls myself. Testing and correcting four
 languages takes more calls, time and money than I can give it for free, so I am publishing it as it is,
-with its gaps named.
+with its gaps named. It can be built into something serious, but not without an investor or a partner.
 
 TwoYes is not an emergency service. In danger, call 112, or 999 in the UK.
 
