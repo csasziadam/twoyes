@@ -28,6 +28,22 @@ they say while their report is being saved is answered right after, and the repo
 SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
 the number in `DUTY_PHONE`, and for [a first test](#let-the-line-call-you) with your own phone.
 
+## How it is put together
+
+```mermaid
+flowchart LR
+  caller([Caller's phone]) <--> twilio[Twilio ConversationRelay<br/>speech to text, text to speech]
+  twilio <-->|WebSocket, signed| session[Call session<br/>language, danger, consent, STOP]
+  session <-->|streamed words, tools| claude[Claude on Amazon Bedrock<br/>a second model as backup]
+  session -->|asks for approval| brake[Brake]
+  duty([Person on duty]) <--> brake
+  duty -->|STOP| session
+  brake -->|only after two yeses| out[Text message or e-mail]
+  brake --> log[(Decision log)]
+```
+
+It is one Node.js program without a framework or a database. Everything is in [`src`](src).
+
 ## What the language model does not decide
 
 The model holds the conversation. These parts are plain code in
@@ -77,6 +93,22 @@ shows the flow, not how well Claude talks.
 In live mode every request must carry a valid Twilio signature. The duty console only ever listens
 on `127.0.0.1` and has no login, so it belongs on the computer of the person on duty. Do not put it
 behind a tunnel.
+
+### Run it in a container
+
+```sh
+docker build -t safeline .
+docker run --env-file .env -p 8080:8080 -v safeline-data:/data safeline
+```
+
+Everything that has to survive a restart is in `/data`. Run exactly one copy: calls are kept in
+memory. The duty console cannot be reached from outside the container, so visitors use the
+[test page](#let-others-try-it).
+
+Some hosts cut every connection after a few minutes, which would end a call in the middle of a
+sentence. Find out before you move in, without a call or a key: start the image with
+`node deploy/connection.ts serve` instead, then run
+`node deploy/connection.ts wss://your-address 11` on your own computer.
 
 ### Send approved messages
 

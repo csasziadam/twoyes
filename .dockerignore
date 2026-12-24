@@ -1,0 +1,9 @@
+# Only what is named here gets into the image. Everything else, .env included, stays out.
+*
+!package.json
+!package-lock.json
+!src
+!locales
+!public
+!deploy
+!LICENSE
