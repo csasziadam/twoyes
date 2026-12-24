@@ -99,13 +99,33 @@ function factsOf(messages: readonly Message[]): string[] {
   return facts;
 }
 
-function nextStep({ system, messages, language }: LlmRequest): Step {
+/**
+ * The same for strangers, who do not know which sentences the script waits for. Any answer to
+ * "where" counts, however short, and so does a correction.
+ */
+function factsInAnyWording(messages: readonly Message[], say: typeof ENGLISH): string[] {
+  const facts: string[] = [];
+  let asked = "";
+  for (const message of messages) {
+    if (message.role === "agent") asked = message.text;
+    if (message.role !== "caller") continue;
+    const { text } = message;
+    const wasAsked = asked.includes(say.askWhere) || asked.includes(say.correct);
+    const isTopic = Object.values(CATEGORY_WORDS).some((words) => containsAny(text, words));
+    const isQuestion = containsAny(text, WORDS.legal) || containsAny(text, WORDS.privacy);
+    if (isQuestion) continue;
+    if (wasAsked || isTopic || text.split(" ").length > 3) facts.push(sentence(text));
+  }
+  return facts;
+}
+
+function nextStep({ system, messages, language }: LlmRequest, anyWording: boolean): Step {
   const say = SENTENCES[language] ?? ENGLISH;
   const last = messages.at(-1);
   const heard = messages.findLast((m) => m.role === "caller")?.text ?? "";
   const agentSaid = messages.findLast((m) => m.role === "agent")?.text ?? "";
-  const facts = factsOf(messages);
-  const summary = facts.slice(0, 2).join(" ");
+  const facts = anyWording ? factsInAnyWording(messages, say) : factsOf(messages);
+  const summary = (anyWording ? facts : facts.slice(0, 2)).join(" ");
   const saved = !system.includes("No report is saved yet");
 
   if (system.includes("This is an emergency")) {
@@ -147,20 +167,23 @@ function nextStep({ system, messages, language }: LlmRequest): Step {
     };
     return { tool: { name: "save_report", input } };
   }
+  if (anyWording && facts.length === 0) return { text: say.more };
   return { text: facts.length < 2 ? say.askWhere : say.readBack(summary) };
 }
 
 export class ScriptedClient implements LlmClient {
   readonly name = "scripted model";
   readonly #wordDelayMs: number;
+  readonly #anyWording: boolean;
   #calls = 0;
 
-  constructor(wordDelayMs = 15) {
+  constructor(wordDelayMs = 15, { anyWording = false } = {}) {
     this.#wordDelayMs = wordDelayMs;
+    this.#anyWording = anyWording;
   }
 
   async *stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent> {
-    const { text, tool } = nextStep(request);
+    const { text, tool } = nextStep(request, this.#anyWording);
     for (const word of text?.split(/(?<= )/) ?? []) {
       await sleep(this.#wordDelayMs, undefined, { signal });
       yield { type: "text", text: word };

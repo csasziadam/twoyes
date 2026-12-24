@@ -50,7 +50,7 @@ line off and no words follow, it says after 1.2 seconds that it is listening.
 
 **Not proven yet:** this fix has only run in the simulator.
 
-## 3. Hungarian was hard for `nova-3-general`
+## 3. Hungarian and Dutch were hard for `nova-3-general`
 
 **Seen in call 4**, with Deepgram `nova-3-general` and a list of Dutch town names as hints:
 
@@ -64,6 +64,15 @@ line off and no words follow, it says after 1.2 seconds that it is listening.
 The wrong town and company name went into the text message that was sent. The caller had heard them read
 back, and a person had approved them. A human check does not repair a bad transcript if the human cannot
 know what was meant.
+
+Dutch was not reliable either, in the same call:
+
+| Said | Transcript |
+| --- | --- |
+| van de ladder gevallen ("fallen off the ladder") | van de lader gevallen |
+| Kunt u een ambulance bellen? ("Can you call an ambulance?") | Kunt u in ambulance bellen? |
+
+The alarm still went off, because "does not move" was understood.
 
 In Polish the same model did better once it had the list:
 

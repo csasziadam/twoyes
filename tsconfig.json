@@ -15,5 +15,5 @@
     "noEmit": true,
     "skipLibCheck": true
   },
-  "include": ["src", "test", "deploy"]
+  "include": ["src", "test", "deploy", "site/build.ts"]
 }

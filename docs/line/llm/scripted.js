@@ -1,0 +1,190 @@
+/**
+ * A stand-in for the language model, for tests and for the local demo.
+ *
+ * It follows a fixed path (listen, ask where, read back, save, offer to send) and picks the
+ * next step from keywords. It costs nothing, needs no network, and always answers the same.
+ * It speaks English, Polish, Hungarian and Dutch. It is not used on real calls: MODE=live refuses it.
+ */
+import { setTimeout as sleep } from "../server-only.js";
+import { containsAny } from "../text.js";
+
+const ENGLISH = {
+  askWhere: "Okay. Where is this, and who do you work for?",
+  readBack: (facts        ) => `Let me read that back. You said: ${facts} Is that right?`,
+  correct: "Sorry. What should I change?",
+  saved:
+    "Good, that's saved. I can send it to the labour inspectorate, send it to your employer, or text you a summary. Or we just keep it here. What would you like?",
+  sms: (facts        ) => `SafeLine: we saved your report. You said: ${facts}`,
+  urgent: "Okay, I've passed that on to the person on duty. I'm staying on the line with you.",
+  legal: "I can't give legal advice, but I can connect you to a person. Would you like that?",
+  privacy: "Only the person on duty and whoever receives it.",
+  more: "Okay. What else happened?",
+};
+
+const POLISH                 = {
+  askWhere: "Rozumiem. Gdzie to jest i jaka firma tam zatrudnia?",
+  readBack: (facts) => `Powtórzę, co mam zapisane: ${facts} Czy to się zgadza?`,
+  correct: "Przepraszam. Co mam zmienić?",
+  saved:
+    "Dobrze, zapisane. Zgłoszenie może trafić do inspekcji pracy, do pracodawcy, albo mogę wysłać SMS z podsumowaniem. Może też zostać tylko u nas. Co wybieramy?",
+  sms: (facts) => `SafeLine: zgłoszenie jest zapisane. Treść: ${facts}`,
+  urgent: "Dobrze, osoba na dyżurze już to widzi. Zostaję na linii.",
+  legal: "Nie udzielam porad prawnych, ale mogę połączyć z człowiekiem. Czy tak zrobić?",
+  privacy: "Tylko osoba na dyżurze i odbiorca zgłoszenia.",
+  more: "Dobrze. Co jeszcze się stało?",
+};
+
+const HUNGARIAN                 = {
+  askWhere: "Értem. Hol történt ez, és melyik cégnél dolgozik?",
+  readBack: (facts) => `Visszaolvasom, amit felírtam: ${facts} Jól értettem?`,
+  correct: "Elnézést. Mit javítsak ki?",
+  saved:
+    "Rendben, elmentettem. Elküldhetem a munkaügyi felügyeletnek, a munkáltatónak, vagy SMS-ben önnek egy összefoglalót. Az is lehet, hogy csak nálunk marad. Mi legyen?",
+  sms: (facts) => `SafeLine: a bejelentést elmentettük. Tartalma: ${facts}`,
+  urgent: "Rendben, az ügyeletes már látja. Vonalban maradok.",
+  legal: "Jogi tanácsot nem adhatok, de kapcsolhatok egy embert. Szeretné?",
+  privacy: "Csak az ügyeletes, és az, aki megkapja.",
+  more: "Rendben. Mi történt még?",
+};
+
+const DUTCH                 = {
+  askWhere: "Goed. Waar is dat, en voor welk bedrijf werkt u?",
+  readBack: (facts) => `Ik herhaal wat ik heb opgeschreven: ${facts} Klopt dat?`,
+  correct: "Sorry. Wat moet ik veranderen?",
+  saved:
+    "Goed, dat is opgeslagen. Ik kan het naar de arbeidsinspectie sturen, naar uw werkgever, of u een samenvatting per sms sturen. Het kan ook alleen hier blijven. Wat wilt u?",
+  sms: (facts) => `SafeLine: uw melding is opgeslagen. Inhoud: ${facts}`,
+  urgent: "Goed, de medewerker ziet het al. Ik blijf aan de lijn.",
+  legal: "Ik mag geen juridisch advies geven, maar ik kan u doorverbinden. Wilt u dat?",
+  privacy: "Alleen de medewerker en degene die het ontvangt.",
+  more: "Goed. Wat is er nog meer gebeurd?",
+};
+
+const SENTENCES                                 = { pl: POLISH, hu: HUNGARIAN, nl: DUTCH };
+
+const WORDS = {
+  yes: ["yes", "yeah", "correct", "that's right", "right", "tak", "zgadza się", "dokładnie", "igen", "ja", "klopt"],
+  no: ["no", "nope", "nothing", "that's all", "nie", "to wszystko", "dziękuję", "nem", "nee"],
+  authority: ["inspectorate", "inspector", "authority", "inspekcj*", "felügyelet*", "arbeidsinspectie"],
+  employer: ["my employer", "the employer", "my boss", "the agency", "pracodawc*", "do firmy", "munkáltató*", "werkgever"],
+  sms: ["text", "text me", "sms", "message", "sms-em", "sms-ben", "sms-t", "sms'je"],
+  legal: ["legal", "is it legal", "law", "sue", "legaln*", "prawo", "sąd*", "törvényes*", "wettelijk"],
+  female: ["female", "woman's", "kobiec*", "damski*", "női", "vrouwelijke"],
+  male: ["male", "man's", "męsk*", "férfi", "mannelijke"],
+  privacy: ["who will see", "who sees", "who reads", "kto to zobaczy", "kto zobaczy", "ki látja", "wie ziet"],
+};
+
+const CATEGORY_WORDS = {
+  pay: ["paid", "pay", "wages", "salary", "money", "wypłat*", "pensj*", "płac*", "pieniądz*", "fizet*", "bérem*", "betaald", "loon"],
+  accommodation: ["room", "house", "heating", "mould", "bed", "pokój", "pokoju", "mieszkani*", "szoba", "szobában", "kamer"],
+  transport: ["bus", "van", "driver", "lift", "transport", "busa", "kierowc*", "dojazd*"],
+  shift: ["shift", "shifts", "hours", "rota", "zmian*", "godzin*", "grafik*"],
+};
+
+const sentence = (text        ) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** What the caller said since the last saved report, apart from plain yes and no. */
+function factsOf(messages                    )           {
+  const facts           = [];
+  for (const message of messages) {
+    if (message.role !== "caller") continue;
+    if (message.text.split(" ").length > 3) facts.push(sentence(message.text));
+  }
+  return facts;
+}
+
+/**
+ * The same for strangers, who do not know which sentences the script waits for. Any answer to
+ * "where" counts, however short, and so does a correction.
+ */
+function factsInAnyWording(messages                    , say                )           {
+  const facts           = [];
+  let asked = "";
+  for (const message of messages) {
+    if (message.role === "agent") asked = message.text;
+    if (message.role !== "caller") continue;
+    const { text } = message;
+    const wasAsked = asked.includes(say.askWhere) || asked.includes(say.correct);
+    const isTopic = Object.values(CATEGORY_WORDS).some((words) => containsAny(text, words));
+    const isQuestion = containsAny(text, WORDS.legal) || containsAny(text, WORDS.privacy);
+    if (isQuestion) continue;
+    if (wasAsked || isTopic || text.split(" ").length > 3) facts.push(sentence(text));
+  }
+  return facts;
+}
+
+function nextStep({ system, messages, language }            , anyWording         )       {
+  const say = SENTENCES[language] ?? ENGLISH;
+  const last = messages.at(-1);
+  const heard = messages.findLast((m) => m.role === "caller")?.text ?? "";
+  const agentSaid = messages.findLast((m) => m.role === "agent")?.text ?? "";
+  const facts = anyWording ? factsInAnyWording(messages, say) : factsOf(messages);
+  const summary = (anyWording ? facts : facts.slice(0, 2)).join(" ");
+  const saved = !system.includes("No report is saved yet");
+
+  if (system.includes("This is an emergency")) {
+    // Short answers such as "okay, I am waiting" add nothing to the report.
+    const isNews = facts.at(-1)?.startsWith(heard);
+    if (last?.role === "tools" || !isNews) return { text: say.urgent };
+    const input = { category: "urgent", summary: facts.join(" "), location: heard };
+    return { tool: { name: "save_report", input: { ...input, caller_confirmed: false } } };
+  }
+  if (last?.role === "tools") return { text: say.saved };
+  if (containsAny(heard, WORDS.legal)) return { text: say.legal };
+  if (containsAny(heard, WORDS.privacy)) return { text: say.privacy };
+
+  if (saved) {
+    for (const to of ["authority", "employer", "sms"]         ) {
+      if (!containsAny(heard, WORDS[to])) continue;
+      const input = to === "sms" ? { to, sms_text: say.sms(summary) } : { to };
+      return { tool: { name: "request_send", input } };
+    }
+    // A long sentence with a "not" in it is news, not a no.
+    const isShort = heard.split(" ").length <= 5;
+    if (isShort && containsAny(heard, WORDS.no)) return { tool: { name: "end_call", input: {} } };
+    return { text: say.more };
+  }
+
+  if (agentSaid.includes(say.readBack("").slice(0, 15))) {
+    if (!containsAny(heard, WORDS.yes)) return { text: say.correct };
+    const category =
+      Object.entries(CATEGORY_WORDS).find(([, words]) => containsAny(summary, words))?.[0] ??
+      "other";
+    const [what = summary, where = ""] = facts;
+    // It asks for both in one question and cannot tell the employer from the place.
+    const input = {
+      category,
+      summary: what,
+      location: where || "unknown",
+      employer: "unknown",
+      caller_confirmed: true,
+    };
+    return { tool: { name: "save_report", input } };
+  }
+  if (anyWording && facts.length === 0) return { text: say.more };
+  return { text: facts.length < 2 ? say.askWhere : say.readBack(summary) };
+}
+
+export class ScriptedClient                      {
+           name = "scripted model";
+           #wordDelayMs        ;
+           #anyWording         ;
+  #calls = 0;
+
+  constructor(wordDelayMs = 15, { anyWording = false } = {}) {
+    this.#wordDelayMs = wordDelayMs;
+    this.#anyWording = anyWording;
+  }
+
+  async *stream(request            , signal             )                          {
+    const { text, tool } = nextStep(request, this.#anyWording);
+    for (const word of text?.split(/(?<= )/) ?? []) {
+      await sleep(this.#wordDelayMs, undefined, { signal });
+      yield { type: "text", text: word };
+    }
+    if (tool) {
+      const call           = { id: `call-${++this.#calls}`, ...tool };
+      yield { type: "tool", call };
+    }
+  }
+}

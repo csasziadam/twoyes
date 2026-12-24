@@ -6,7 +6,7 @@ person on duty says yes, and that person can stop any call with one button.
 
 Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude on Amazon Bedrock.
 
-By **Adam Csaszi** · [Website with a simulated call](https://csasziadam.github.io/safeline/) ·
+By **Adam Csaszi** · [Try it in your browser](https://csasziadam.github.io/safeline/) ·
 [What the real calls showed](FINDINGS.md) · [MIT license](LICENSE)
 
 **Status:** a prototype, and there is no number to call. On December 24, 2026 it held four real phone
@@ -18,7 +18,9 @@ I built this on my own, with Claude Code, and paid for the calls myself. Testing
 languages takes more calls, time and money than I can give it for free, so I am publishing it as it is,
 with its gaps named.
 
-SafeLine is not an emergency service. In danger, call 112, or 999 in the UK.
+SafeLine is not an emergency service. In danger, call 112, or 999 in the UK. It is also not connected with
+Safeline, the charity in the UK that supports survivors of sexual abuse
+([safeline.org.uk](https://www.safeline.org.uk/)).
 
 ## What a call is like
 
@@ -58,7 +60,9 @@ flowchart LR
 ```
 
 It is one Node.js program without a framework or a database. Everything is in [`src`](src). The
-website is the one page in [`docs`](docs).
+website is in [`docs`](docs). It runs the same session, brake and word lists in the visitor's browser, with
+the browser's own speech and a script instead of Claude. After a change in `src` or `locales`, run
+`npm run site`; a test fails if that was forgotten.
 
 ## What the language model does not decide
 

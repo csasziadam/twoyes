@@ -15,6 +15,7 @@
     "call": "node src/sim/call.ts",
     "callme": "node --env-file=.env src/callme.ts",
     "sim": "node src/sim/run.ts",
+    "site": "node site/build.ts",
     "test": "node --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
     "check": "npm run typecheck && npm test && npm run sim"
