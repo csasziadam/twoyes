@@ -1,5 +1,5 @@
 /** All settings come from the environment. See .env.example for what each one does. */
-import type { LimitSettings } from "./limits.ts";
+import { isPhoneNumber, type LimitSettings } from "./limits.ts";
 import { pairProblem, parseRecogniser, type Recogniser } from "./recognition.ts";
 
 export type Env = Record<string, string | undefined>;
@@ -55,6 +55,13 @@ export interface Config {
     firstWordMs: number;
   };
   limits: LimitSettings;
+  /** Where approved messages go in live mode. What is missing here is not offered to a caller. */
+  delivery: {
+    smsFrom: string | undefined;
+    emailFrom: string | undefined;
+    authorityEmail: string | undefined;
+    employerEmail: string | undefined;
+  };
   /** The page where invited visitors decide on their own test calls. Off without a code. */
   testPage: { accessCode: string | undefined; phoneNumber: string | undefined };
   /** Writes down the times and the words of every call. Only for test calls of your own. */
@@ -106,7 +113,7 @@ export function loadConfig(env: Env): Config {
     port,
     dutyPort: integer(env, "DUTY_PORT", 8081),
     publicUrl: (env.PUBLIC_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, ""),
-    languages: list(env.ENABLED_LANGUAGES || "en,pl"),
+    languages: list(env.ENABLED_LANGUAGES || "en,pl,hu,nl"),
     languageMode: oneOf(env, "LANGUAGE_MODE", ["menu", "detect"], "menu"),
     detectModel: env.DETECT_SPEECH_MODEL || "flux",
     turnDetection: oneOf(env, "TURN_DETECTION", ["true", "false"], "true") === "true",
@@ -132,6 +139,12 @@ export function loadConfig(env: Env): Config {
       callsPerDay: limit("MAX_CALLS_PER_DAY", 100),
       minutesPerDay: limit("MAX_MINUTES_PER_DAY", 180),
       modelRequestsPerDay: limit("MAX_MODEL_REQUESTS_PER_DAY", 1_500),
+    },
+    delivery: {
+      smsFrom: env.SMS_FROM || undefined,
+      emailFrom: env.EMAIL_FROM || undefined,
+      authorityEmail: env.AUTHORITY_EMAIL || undefined,
+      employerEmail: env.EMPLOYER_EMAIL || undefined,
     },
     testPage: {
       accessCode: env.TEST_PAGE_CODE || undefined,
@@ -169,6 +182,16 @@ export function checkConfig(config: Config): void {
     if (Object.values(limits).includes(0) || timings.maxCallMs === 0) {
       throw new Error("MODE=live needs every MAX_... limit to be above zero");
     }
+  }
+  const { smsFrom, emailFrom, authorityEmail, employerEmail } = config.delivery;
+  if (smsFrom && !isPhoneNumber(smsFrom)) throw new Error("SMS_FROM must look like +310000567");
+  for (const address of [emailFrom, authorityEmail, employerEmail]) {
+    if (address && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
+      throw new Error("EMAIL_FROM, AUTHORITY_EMAIL and EMPLOYER_EMAIL must be e-mail addresses");
+    }
+  }
+  if ((authorityEmail || employerEmail) && !emailFrom) {
+    throw new Error("AUTHORITY_EMAIL and EMPLOYER_EMAIL need EMAIL_FROM");
   }
   if ((config.testPage.accessCode?.length ?? MIN_ACCESS_CODE) < MIN_ACCESS_CODE) {
     throw new Error(`TEST_PAGE_CODE needs at least ${MIN_ACCESS_CODE} characters`);

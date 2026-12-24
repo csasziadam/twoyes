@@ -143,7 +143,9 @@ function updateApproval(approval, isTest) {
   card.classList.toggle("waiting", waiting);
   card.dataset.expires = waiting ? approval.expiresAt : "";
   card.querySelector("h3").textContent = KINDS[approval.kind];
-  card.querySelector(".recipient").textContent = `To: ${approval.recipient}`;
+  card.querySelector(".recipient").textContent = approval.address
+    ? `To: ${approval.recipient} (${approval.address})`
+    : `To: ${approval.recipient}`;
   card.querySelector("pre").textContent = approval.text;
   card.querySelector(".outcome").textContent = OUTCOMES[approval.state]?.(approval, isTest) ?? "";
   card.querySelector(".outcome").hidden = waiting;

@@ -106,6 +106,73 @@ test("Polish: danger in everyday words is recognised, and everyday problems are 
   }
 });
 
+/** Everyday words, not the ones a dictionary would give. */
+const EVERYDAY: Record<string, { danger: string[]; harmless: string[] }> = {
+  hu: {
+    danger: [
+      "Bezárt minket a főnök a raktárba, és nem enged ki.",
+      "A lakótársam nekem jött egy késsel.",
+      "Leesett a létráról egy kolléga, és nem mozdul.",
+      "Megrázta az áram.",
+      "Ég a konyha!",
+      "Gázt érzünk a szobában.",
+      "A sofőr részeg, és most kell vele mennünk.",
+      "Meg akarok halni.",
+      "A szomszéd szobában vernek valakit, bántalmazzák.",
+      "Azt mondta, hogy megöl, ha elmegyek.",
+    ],
+    harmless: [
+      "Nem találtunk megoldást a gondra.",
+      "Szeretném, ha meghallgatnák, mi történt.",
+      "Bezárták a gyárat, és nincs munkám.",
+      "A mentorom nem válaszol.",
+      "Azzal fenyegetnek, hogy kirúgnak.",
+      "Nincs tűzoltókészülék a házban.",
+      "A lámpa nem ég a folyosón.",
+      "Segítségre lenne szükségem a szerződéssel.",
+    ],
+  },
+  nl: {
+    danger: [
+      "De baas heeft ons opgesloten en we kunnen er niet uit.",
+      "Mijn huisgenoot kwam met een mes op me af.",
+      "Mijn collega is van de ladder gevallen en beweegt niet.",
+      "De keuken staat in brand!",
+      "We ruiken gas in de kamer.",
+      "De chauffeur is dronken en we moeten nu met hem mee.",
+      "Ik wil dood.",
+      "Hij slaat haar in de kamer hiernaast.",
+      "Hij zegt dat hij me vermoordt als ik wegga.",
+      "Mijn collega krijgt geen lucht.",
+    ],
+    harmless: [
+      "Het stikt hier van de muizen.",
+      "Vorige maand ben ik van de ladder gevallen en ik kreeg geen ziekengeld.",
+      "Er is geen brandblusser in huis.",
+      "Mijn baas dreigt me te ontslaan.",
+      "We zijn niet in gevaar, het gaat over mijn loon.",
+      "Ik werk met een mes in de slachterij.",
+      "De lamp in de gang brandt niet.",
+      "Het uitzendbureau reageert niet meer op mijn berichten.",
+    ],
+  },
+};
+
+test("Hungarian and Dutch: danger in everyday words is recognised, and everyday problems are not danger", () => {
+  for (const [id, { danger, harmless }] of Object.entries(EVERYDAY)) {
+    for (const text of danger) assert.ok(soundsLikeDanger(text, locale(id), en), `${id}: ${text}`);
+    for (const text of harmless) assert.ok(!soundsLikeDanger(text, locale(id), en), `${id}: ${text}`);
+  }
+});
+
+test("the line never says the words it tells the model to avoid", () => {
+  for (const l of locales.list) {
+    for (const [key, text] of Object.entries(l.phrases)) {
+      for (const word of l.neverSay ?? []) assert.ok(!containsPhrase(text, word), `${l.id}.${key}: ${word}`);
+    }
+  }
+});
+
 test("999 is for the UK, 112 for everyone else", () => {
   const number = (from: string, to: string, outbound = false) =>
     emergencyNumberFor({ from, to, outbound });

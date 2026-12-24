@@ -6,7 +6,8 @@ person on duty says yes, and that person can stop any call with one button.
 
 Built for the Twilio Voice AI Hackathon with Twilio ConversationRelay and Claude on Amazon Bedrock.
 
-**Status:** runs locally against a simulated phone. It has not taken a real call yet.
+**Status:** a prototype. It has held three real phone calls, in English and Polish, all of them with
+its developer. Hungarian and Dutch have only been tested on a simulated phone so far.
 
 ## What a call is like
 
@@ -25,7 +26,7 @@ If the caller pauses in the middle of a sentence, SafeLine waits for the rest be
 they say while their report is being saved is answered right after, and the report is saved once.
 
 SafeLine only answers. It never calls anyone, except to connect a caller who asks for a person to
-the number in `DUTY_PHONE`.
+the number in `DUTY_PHONE`, and for [a first test](#let-the-line-call-you) with your own phone.
 
 ## What the language model does not decide
 
@@ -58,12 +59,12 @@ duty.
 
 | Command | What it does |
 | --- | --- |
-| `npm run check` | Type check, tests, and twelve complete simulated calls |
+| `npm run check` | Type check, tests, and fourteen complete simulated calls |
 | `npm start` | Starts the line and the duty console |
 | `npm run call` | Calls the running line from a second terminal: you type, it answers |
 
-The local model is a script that follows a fixed path in English and Polish. It shows the flow, not
-how well Claude talks.
+The local model is a script that follows a fixed path in English, Polish, Hungarian and Dutch. It
+shows the flow, not how well Claude talks.
 
 ## Take real calls
 
@@ -76,6 +77,22 @@ how well Claude talks.
 In live mode every request must carry a valid Twilio signature. The duty console only ever listens
 on `127.0.0.1` and has no login, so it belongs on the computer of the person on duty. Do not put it
 behind a tunnel.
+
+### Send approved messages
+
+An approved message is always kept in `data/outbox`. In live mode it also goes out, if the line knows
+how. What is not set is not offered to a caller, so the line never says "sent" about something that
+stayed here.
+
+| Setting | What it does |
+| --- | --- |
+| `SMS_FROM` | A number of your Twilio account. Callers can get a summary as a text message. |
+| `EMAIL_FROM`, `AUTHORITY_EMAIL` | Reports go to the labour inspectorate's address through Twilio Email. |
+| `EMAIL_FROM`, `EMPLOYER_EMAIL` | The same for the employer, for a line that serves only one. |
+
+The person on duty sees the text and the address before they decide. Each message is handed over
+once and never again by itself. "Sent" means that Twilio accepted it, not that somebody has read it.
+Twilio Email needs an authenticated sender domain. E-mail has not been tried with a real account yet.
 
 ### Let the line call you
 
@@ -149,9 +166,9 @@ once. An answer that has already begun is never started again.
 ## Languages
 
 Each language is one file in [`locales/`](locales): fixed sentences, a female and a male voice, word
-lists, and how to address the caller. English and Polish are switched on. Romanian, Hungarian and
-Dutch are ready to be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check
-every file (`nativeReviewed`), and listen to both voices.
+lists, and how to address the caller. English, Polish, Hungarian and Dutch are switched on. Romanian
+is ready to be switched on with `ENABLED_LANGUAGES`. A native speaker still has to check every file
+(`nativeReviewed`), and listen to both voices.
 
 By default the caller picks a language, because each language then gets a speech model that knows it.
 `LANGUAGE_MODE=detect` uses Deepgram Flux to recognise the language instead. Polish, Romanian and
@@ -160,7 +177,8 @@ accepts that model name. If Twilio refuses it, the call falls back to the menu.
 
 ## Limits
 
-- An approved message is written to `data/outbox`. Real delivery is not built yet.
+- If Twilio does not answer within ten seconds, the line says that nothing was sent. In rare cases
+  the message may still have gone out.
 - Reports are plain files on the server, readable only by the user who runs it.
 - The word lists for danger will miss things. SafeLine is not an emergency service.
 - The daily limits protect the budget, not the caller: when strangers use them up, the line is closed

@@ -28,6 +28,8 @@ export type ApprovalState =
 export interface Proposal {
   kind: ActionKind;
   recipient: string;
+  /** The e-mail address behind the recipient, if the line knows one. */
+  address?: string;
   /** What will be sent, word for word. It cannot change after the caller has agreed. */
   text: string;
   reportId: string;

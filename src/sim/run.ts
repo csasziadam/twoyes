@@ -164,6 +164,49 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     await phone.ends();
   },
 
+  async "Hungarian: unpaid wages, a summary as a text message"({ officer, dial, check, sentMessages }) {
+    const phone = await dial();
+    await phone.hears(/Magyarul: nyomja meg ezt a gombot: 4/);
+    phone.press("4");
+    const ready = await phone.hears(/magyarul beszélünk/);
+    check("the voice switches to Hungarian", ready.lang === "hu-HU" && ready.voice === locale("hu").voices.male);
+    check("Twilio listens for Hungarian", phone.listensFor === "hu-HU");
+    phone.say("Három hete nem fizették ki a béremet.");
+    await phone.hears(/Hol történt/);
+    phone.say("Egy raktárban, Venlóban, a cég neve Northfield Packing.");
+    await phone.hears(/Három hete.*Venlóban.*Jól értettem\?/);
+    phone.say("Igen.");
+    await phone.hears(/elmentettem.*munkaügyi felügyeletnek/);
+    phone.say("SMS-ben kérem.");
+    await phone.hears(/bárki elolvashatja/);
+    await phone.hears(/Igen vagy nem\?/);
+    phone.say("Igen, kérem.");
+    await phone.hears(/maradjon vonalban/);
+    const waiting = await officer.sees(phone.callSid, "awaiting_duty");
+    check("the text is in Hungarian", waiting.text.includes("a bejelentést elmentettük"));
+    check("approving works", (await officer.decide(waiting.id, true)) === 200);
+    await phone.hears(/Az SMS úton van/);
+    check("exactly one message is sent", sentMessages() === 1);
+    phone.say("Nem.");
+    await phone.hears(/viszonthallásra/);
+    await phone.ends();
+  },
+
+  async "Dutch: locked in, then STOP"({ officer, dial, check }) {
+    const phone = await dial();
+    await phone.hears(/Voor Nederlands, toets 5/);
+    phone.press("5");
+    const ready = await phone.hears(/we spreken Nederlands/);
+    check("the voice switches to Dutch", ready.lang === "nl-NL" && ready.voice === locale("nl").voices.male);
+    phone.say("De baas heeft ons opgesloten in de loods.");
+    const line = await phone.hears(/in gevaar/);
+    check("the caller is told to call 112", line.text.includes("1 1 2"));
+    phone.say("Ik kan niet bellen, we zijn in de Havenstraat in Rotterdam.");
+    await phone.hears(/Ik blijf aan de lijn/);
+    check("STOP is accepted", (await officer.stop(phone.callSid)) === 200);
+    check("the last sentence is Dutch", /gesprek gestopt.*1 1 2/.test(await phone.ends()));
+  },
+
   async "English: a person presses STOP in the middle of a sentence"({ officer, dial, check }) {
     const phone = await dial();
     phone.say("The van to work has no seat belts.");
@@ -361,7 +404,7 @@ async function play(
   const dataDir = mkdtempSync(join(tmpdir(), "safeline-"));
   const config = loadConfig({
     DATA_DIR: dataDir,
-    ENABLED_LANGUAGES: "en,pl",
+    ENABLED_LANGUAGES: "en,pl,hu,nl",
     PORT: "0",
     DUTY_PORT: "0",
     MS_PER_CHARACTER: "1",

@@ -71,11 +71,10 @@ export class Store {
   }
 
   /**
-   * This version delivers nothing. An approved message ends up in this folder, and that is
-   * the only place to change when real delivery (SMS, e-mail, a web form) is added.
+   * Keeps every approved message, before it is sent. Whether it went out is in the decision log.
    * Messages from test calls have a folder of their own. They must never be delivered.
    */
-  async deliver(approval: Approval, isTest: boolean): Promise<void> {
+  keepMessage(approval: Approval, isTest: boolean): void {
     const { id, kind, recipient, text, reportId, decidedBy, decidedAt } = approval;
     const message = { id, kind, recipient, text, reportId, decidedBy, decidedAt };
     this.#write(join(isTest ? this.#testOutbox : this.#outbox, `${id}.json`), message);

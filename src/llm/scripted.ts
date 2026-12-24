@@ -3,7 +3,7 @@
  *
  * It follows a fixed path (listen, ask where, read back, save, offer to send) and picks the
  * next step from keywords. It costs nothing, needs no network, and always answers the same.
- * It speaks English and Polish. It is not used on real calls: MODE=live refuses it.
+ * It speaks English, Polish, Hungarian and Dutch. It is not used on real calls: MODE=live refuses it.
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import { containsAny } from "../text.ts";
@@ -35,22 +35,50 @@ const POLISH: typeof ENGLISH = {
   more: "Dobrze. Co jeszcze się stało?",
 };
 
+const HUNGARIAN: typeof ENGLISH = {
+  askWhere: "Értem. Hol történt ez, és melyik cégnél dolgozik?",
+  readBack: (facts) => `Visszaolvasom, amit felírtam: ${facts} Jól értettem?`,
+  correct: "Elnézést. Mit javítsak ki?",
+  saved:
+    "Rendben, elmentettem. Elküldhetem a munkaügyi felügyeletnek, a munkáltatónak, vagy SMS-ben önnek egy összefoglalót. Az is lehet, hogy csak nálunk marad. Mi legyen?",
+  sms: (facts) => `SafeLine: a bejelentést elmentettük. Tartalma: ${facts}`,
+  urgent: "Rendben, az ügyeletes már látja. Vonalban maradok.",
+  legal: "Jogi tanácsot nem adhatok, de kapcsolhatok egy embert. Szeretné?",
+  privacy: "Csak az ügyeletes, és az, aki megkapja.",
+  more: "Rendben. Mi történt még?",
+};
+
+const DUTCH: typeof ENGLISH = {
+  askWhere: "Goed. Waar is dat, en voor welk bedrijf werkt u?",
+  readBack: (facts) => `Ik herhaal wat ik heb opgeschreven: ${facts} Klopt dat?`,
+  correct: "Sorry. Wat moet ik veranderen?",
+  saved:
+    "Goed, dat is opgeslagen. Ik kan het naar de arbeidsinspectie sturen, naar uw werkgever, of u een samenvatting per sms sturen. Het kan ook alleen hier blijven. Wat wilt u?",
+  sms: (facts) => `SafeLine: uw melding is opgeslagen. Inhoud: ${facts}`,
+  urgent: "Goed, de medewerker ziet het al. Ik blijf aan de lijn.",
+  legal: "Ik mag geen juridisch advies geven, maar ik kan u doorverbinden. Wilt u dat?",
+  privacy: "Alleen de medewerker en degene die het ontvangt.",
+  more: "Goed. Wat is er nog meer gebeurd?",
+};
+
+const SENTENCES: Record<string, typeof ENGLISH> = { pl: POLISH, hu: HUNGARIAN, nl: DUTCH };
+
 const WORDS = {
-  yes: ["yes", "yeah", "correct", "that's right", "right", "tak", "zgadza się", "dokładnie"],
-  no: ["no", "nope", "nothing", "that's all", "nie", "to wszystko", "dziękuję"],
-  authority: ["inspectorate", "inspector", "authority", "inspekcj*"],
-  employer: ["my employer", "the employer", "my boss", "the agency", "pracodawc*", "do firmy"],
-  sms: ["text", "text me", "sms", "message", "sms-em"],
-  legal: ["legal", "is it legal", "law", "sue", "legaln*", "prawo", "sąd*"],
-  voice: ["voice", "głos*"],
-  female: ["female", "woman's", "kobiec*", "damski*"],
-  male: ["male", "man's", "męsk*"],
-  privacy: ["who will see", "who sees", "who reads", "kto to zobaczy", "kto zobaczy"],
+  yes: ["yes", "yeah", "correct", "that's right", "right", "tak", "zgadza się", "dokładnie", "igen", "ja", "klopt"],
+  no: ["no", "nope", "nothing", "that's all", "nie", "to wszystko", "dziękuję", "nem", "nee"],
+  authority: ["inspectorate", "inspector", "authority", "inspekcj*", "felügyelet*", "arbeidsinspectie"],
+  employer: ["my employer", "the employer", "my boss", "the agency", "pracodawc*", "do firmy", "munkáltató*", "werkgever"],
+  sms: ["text", "text me", "sms", "message", "sms-em", "sms-ben", "sms-t", "sms'je"],
+  legal: ["legal", "is it legal", "law", "sue", "legaln*", "prawo", "sąd*", "törvényes*", "wettelijk"],
+  voice: ["voice", "głos*", "hangot", "hangon", "stem"],
+  female: ["female", "woman's", "kobiec*", "damski*", "női", "vrouwelijke"],
+  male: ["male", "man's", "męsk*", "férfi", "mannelijke"],
+  privacy: ["who will see", "who sees", "who reads", "kto to zobaczy", "kto zobaczy", "ki látja", "wie ziet"],
 };
 
 const CATEGORY_WORDS = {
-  pay: ["paid", "pay", "wages", "salary", "money", "wypłat*", "pensj*", "płac*", "pieniądz*"],
-  accommodation: ["room", "house", "heating", "mould", "bed", "pokój", "pokoju", "mieszkani*"],
+  pay: ["paid", "pay", "wages", "salary", "money", "wypłat*", "pensj*", "płac*", "pieniądz*", "fizet*", "bérem*", "betaald", "loon"],
+  accommodation: ["room", "house", "heating", "mould", "bed", "pokój", "pokoju", "mieszkani*", "szoba", "szobában", "kamer"],
   transport: ["bus", "van", "driver", "lift", "transport", "busa", "kierowc*", "dojazd*"],
   shift: ["shift", "shifts", "hours", "rota", "zmian*", "godzin*", "grafik*"],
 };
@@ -73,7 +101,7 @@ function factsOf(messages: readonly Message[]): string[] {
 }
 
 function nextStep({ system, messages, language }: LlmRequest): Step {
-  const say = language === "pl" ? POLISH : ENGLISH;
+  const say = SENTENCES[language] ?? ENGLISH;
   const last = messages.at(-1);
   const heard = messages.findLast((m) => m.role === "caller")?.text ?? "";
   const agentSaid = messages.findLast((m) => m.role === "agent")?.text ?? "";

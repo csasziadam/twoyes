@@ -76,7 +76,7 @@ class FakeAccount implements TwilioAccount {
 }
 
 test("when the line dials, the person is the one who was called", async () => {
-  const { app, dataDir } = await start({ MAX_CALLS_PER_NUMBER: "1" });
+  const { app, dataDir } = await start({ MAX_CALLS_PER_NUMBER: "1", SMS_FROM: NUMBERS.from });
   try {
     const account = new FakeAccount(app);
     const over = callOnce(app.line, account, NUMBERS);

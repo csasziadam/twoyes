@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Brake } from "./brake.ts";
 import type { Config } from "./config.ts";
 import { type CallControl, createControl } from "./control.ts";
+import { type Courier, createCourier } from "./delivery.ts";
 import { Limits } from "./limits.ts";
 import { BedrockClient } from "./llm/bedrock.ts";
 import { FallbackClient } from "./llm/fallback.ts";
@@ -23,6 +24,7 @@ const KEEP_CALLS = 50;
 export interface Replaceable {
   llm?: LlmClient;
   control?: CallControl;
+  courier?: Courier;
 }
 
 export class Line extends EventEmitter<{ change: []; close: [] }> {
@@ -38,6 +40,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
   readonly recorder: Recorder | undefined;
   readonly #store: Store;
   readonly #control: CallControl;
+  readonly #courier: Courier;
   readonly #sessions = new Map<string, CallSession>();
 
   constructor(config: Config, replace: Replaceable = {}) {
@@ -51,13 +54,16 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
     this.recorder = config.measure ? new Recorder(config.dataDir) : undefined;
     this.#store = new Store(config.dataDir);
     this.#control = replace.control ?? createControl(config);
+    this.#courier = replace.courier ?? createCourier(config);
     this.llm = replace.llm ?? createModel(config);
     this.brake = new Brake({
       log: this.log,
       deliver: async (approval) => {
         const isTest = this.#sessions.get(approval.callSid)?.view.isTest === true;
-        await this.#store.deliver(approval, isTest);
-        return isTest ? { test: true } : {};
+        this.#store.keepMessage(approval, isTest);
+        if (isTest) return { test: true };
+        const message = await this.#courier.send(approval);
+        return message ? { message } : {};
       },
       timeoutMs: config.timings.approvalMs,
       onChange: (approval) => {
@@ -106,6 +112,7 @@ export class Line extends EventEmitter<{ change: []; close: [] }> {
       llm,
       store: this.#store,
       control: this.#control,
+      courier: this.#courier,
       timings: config.timings,
       detectLanguage: config.languageMode === "detect",
       speechHints: config.speechHints,

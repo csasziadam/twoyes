@@ -42,6 +42,8 @@ export interface CallStatus {
   reportId: string | undefined;
   /** Everything the caller asked to have sent during this call. */
   requests: readonly Pick<Approval, "kind" | "state">[];
+  /** What this line has no way to send. */
+  cannotSend: readonly ActionKind[];
   /** The model's last answer went against the style of the language. */
   slipped: boolean;
 }
@@ -75,6 +77,10 @@ export function systemPrompt(status: CallStatus): string {
     ...status.requests.map(({ kind, state }) => `${RECIPIENTS[kind]}: ${OUTCOMES[state]}`),
   ];
   if (status.requests.length === 0) lines.push("Nothing has been sent to anyone.");
+  if (status.cannotSend.length > 0) {
+    const what = status.cannotSend.map((kind) => RECIPIENTS[kind].toLowerCase()).join(", ");
+    lines.push(`This line cannot send: ${what}. Do not offer it. If the caller asks for it, say so.`);
+  }
   if (status.slipped) {
     // One slip makes the next one more likely, because the model copies its earlier answers.
     const words = status.locale.neverSay?.map((word) => `"${word}"`).join(", ");

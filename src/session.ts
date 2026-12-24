@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type ActionKind, ACTION_KINDS, type Approval, type Brake } from "./brake.ts";
 import type { Timings } from "./config.ts";
 import type { CallControl } from "./control.ts";
+import type { Courier } from "./delivery.ts";
 import { emergencyNumberFor, soundsLikeDanger } from "./emergency.ts";
 import type { LlmClient, Message, ToolCall, ToolResult } from "./llm/types.ts";
 import {
@@ -44,6 +45,7 @@ export interface SessionDeps {
   brake: Brake;
   store: Store;
   control: CallControl;
+  courier: Pick<Courier, "canSend" | "addressOf">;
   timings: Timings;
   /** The menu needs a key press or a word. Detection reads the language from each prompt. */
   detectLanguage: boolean;
@@ -667,6 +669,9 @@ export class CallSession {
         const report = this.view.report;
         if (!kind) return refuse(`"to" must be one of ${ACTION_KINDS.join(", ")}.`);
         if (!report) return refuse("There is no saved report yet. Save it first.");
+        if (!this.#canSend(kind)) {
+          return refuse("This line cannot send that. The report stays saved. Offer what is left.");
+        }
         if (this.#deps.brake.open(this.callSid)) {
           return refuse("Another request is still waiting for a decision.");
         }
@@ -680,8 +685,10 @@ export class CallSession {
           employer: report.employer || "Employer",
           sms: this.#callerPhone,
         };
+        const address = this.view.isTest ? undefined : this.#deps.courier.addressOf(kind);
         this.#deps.brake.propose(this.callSid, {
           kind,
+          ...(address ? { address } : {}),
           includeName,
           reportId: report.id,
           recipient: recipients[kind],
@@ -994,8 +1001,14 @@ export class CallSession {
       emergency: this.view.emergency,
       reportId: this.view.report?.id,
       requests,
+      cannotSend: ACTION_KINDS.filter((kind) => !this.#canSend(kind)),
       slipped: this.#slipped,
     });
+  }
+
+  /** On a visitor's test call nothing really goes out, so there they can try everything. */
+  #canSend(kind: ActionKind): boolean {
+    return this.view.isTest || this.#deps.courier.canSend(kind);
   }
 
   #hasSlip({ spoken }: Turn): boolean {
