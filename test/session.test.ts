@@ -687,3 +687,15 @@ test("the line does not hang up on somebody who went on talking while it was sav
   assert.equal(c.log().filter((type) => type === "report.saved").length, 1);
   c.line.close();
 });
+
+test("the model is told that it cannot call for help and must not promise secrecy", async () => {
+  const c = call([[tool("emergency")], ["Where are you?"]]);
+  await c.says("My colleague fell and does not move.");
+  await c.says("I cannot call.");
+  const [before, after] = c.llm.requests.map((request) => request.system);
+  assert.match(before!, /cannot call the emergency services or connect anyone to them/);
+  assert.match(before!, /Never call the conversation or the report confidential/);
+  assert.doesNotMatch(before!, /Nobody has called it for them/);
+  assert.match(after!, /Nobody has called it for them/);
+  c.line.close();
+});
