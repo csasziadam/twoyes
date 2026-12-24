@@ -49,7 +49,10 @@ const CALLS: DemoCall[] = [
 ];
 
 const config = loadConfig({ ...process.env, MODE: "local", LLM: "scripted" });
-const app = await startApp(config, { llm: new ScriptedClient(130) });
+const app = await startApp(config, {
+  llm: new ScriptedClient(130),
+  control: FakePhone.control,
+});
 // The simulated phone has no voice, so it waits as long as reading the sentence aloud would take.
 const readingTime = (text: string) => text.length * config.timings.msPerCharacter;
 

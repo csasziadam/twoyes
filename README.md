@@ -35,9 +35,9 @@ The model holds the conversation. These parts are plain code in
 - **Approval.** It needs the caller's yes and a named person, in that order, within two minutes.
 - **The name.** The caller hears whether their name will be in a report. If not, it is taken out of
   the text, even if the model wrote it there.
-- **STOP.** The next word is never sent, open requests are cancelled, and the caller hears one last
-  sentence with the emergency number. If the session does not close, the call is cut through
-  Twilio's API.
+- **STOP.** No further word is sent, open requests are cancelled, and new instructions through
+  Twilio's API silence the voice in the middle of a word. The caller hears one last sentence with the
+  emergency number. If the call is still in the session after four seconds, it is cut.
 - **The log.** Every decision is one line in `data/decisions.jsonl`. If an approval cannot be
   logged, nothing is sent. The log holds no names, full phone numbers or spoken words.
 

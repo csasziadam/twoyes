@@ -35,6 +35,8 @@ export interface Config {
   /** Passed to Twilio as speechModel in "detect" mode. */
   detectModel: string;
   turnDetection: boolean;
+  /** Names that callers are likely to say, for example towns. They help the speech recognition. */
+  speechHints: string[];
   dutyPhone: string | undefined;
   twilio: { accountSid: string | undefined; authToken: string | undefined };
   llm: "scripted" | "bedrock";
@@ -72,6 +74,10 @@ function oneOf<T extends string>(env: Env, key: string, allowed: readonly T[], f
   return value as T;
 }
 
+function list(value: string): string[] {
+  return value.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
 function integer(env: Env, key: string, fallback: number): number {
   const value = env[key] ? Number(env[key]) : fallback;
   if (!Number.isInteger(value) || value < 0) throw new Error(`${key} must be a whole number`);
@@ -100,13 +106,11 @@ export function loadConfig(env: Env): Config {
     port,
     dutyPort: integer(env, "DUTY_PORT", 8081),
     publicUrl: (env.PUBLIC_URL || `http://127.0.0.1:${port}`).replace(/\/+$/, ""),
-    languages: (env.ENABLED_LANGUAGES || "en,pl")
-      .split(",")
-      .map((l) => l.trim())
-      .filter(Boolean),
+    languages: list(env.ENABLED_LANGUAGES || "en,pl"),
     languageMode: oneOf(env, "LANGUAGE_MODE", ["menu", "detect"], "menu"),
     detectModel: env.DETECT_SPEECH_MODEL || "flux",
     turnDetection: oneOf(env, "TURN_DETECTION", ["true", "false"], "true") === "true",
+    speechHints: list(env.SPEECH_HINTS || ""),
     dutyPhone: env.DUTY_PHONE || undefined,
     twilio: {
       accountSid: env.TWILIO_ACCOUNT_SID || undefined,

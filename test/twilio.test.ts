@@ -21,6 +21,12 @@ test("an incoming call is connected to our WebSocket", () => {
   assert.match(twiml, /<Language code="pl-PL"[^>]*voice="Bz1e1clEKwgN71Vx7cxj-v4"/);
 });
 
+test("names to expect reach the speech recognition", () => {
+  const twiml = startTwiml(config({ SPEECH_HINTS: "Venlo, Den Bosch" }), locales);
+  assert.match(twiml, /<ConversationRelay [^>]*hints="Venlo,Den Bosch"/);
+  assert.doesNotMatch(startTwiml(config(), locales), /hints/);
+});
+
 test("detection asks for Flux and listens for all languages", () => {
   const twiml = startTwiml(config(DETECT), locales);
   assert.match(twiml, /transcriptionLanguage="multi"/);

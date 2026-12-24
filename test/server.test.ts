@@ -28,7 +28,7 @@ function start(env: Env = {}) {
   const DATA_DIR = mkdtempSync(join(tmpdir(), "safeline-test-"));
   const config = loadConfig({ DATA_DIR, PORT: "0", DUTY_PORT: "0", MS_PER_CHARACTER: "0", ...env });
   // Nothing in the tests may reach AWS or Twilio, not even in live mode.
-  return startApp(config, { llm: new ScriptedClient(1), control: { hangUp: async () => {} } });
+  return startApp(config, { llm: new ScriptedClient(1), control: FakePhone.control });
 }
 
 const sign = (url: string, params: Record<string, string>) => ({

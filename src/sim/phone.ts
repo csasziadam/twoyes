@@ -5,6 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
 import { WebSocket } from "ws";
+import type { CallControl } from "../control.ts";
 
 export interface PhoneLine {
   who: "caller" | "agent" | "twilio";
@@ -30,7 +31,7 @@ export interface PhoneOptions {
 /** Every field Twilio accepts from us. Anything else would be error 64107 on a real call. */
 const ALLOWED: Record<string, string[]> = {
   text: ["type", "token", "last", "lang", "interruptible", "preemptible"],
-  language: ["type", "ttsLanguage", "transcriptionLanguage"],
+  language: ["type", "ttsLanguage", "transcriptionLanguage", "hints"],
   config: ["type", "language", "session"],
   end: ["type", "handoffData"],
 };
@@ -40,6 +41,13 @@ const WAIT_MS = 5_000;
 export class CallOver extends Error {}
 
 export class FakePhone {
+  static readonly #inCall = new Map<string, FakePhone>();
+  /** What Twilio's REST API does to a running call. */
+  static readonly control: CallControl = {
+    redirect: async (callSid, twiml) => FakePhone.#find(callSid).#redirect(twiml),
+    hangUp: async (callSid) => FakePhone.#find(callSid).hangUp(),
+  };
+
   readonly callSid = `CA${randomBytes(16).toString("hex")}`;
   readonly lines: PhoneLine[] = [];
   /** Every piece of speech as it arrived, with the time it arrived. */
@@ -60,10 +68,18 @@ export class FakePhone {
   #sentence = "";
   #read = 0;
   #handoffData: string | undefined;
+  /** New instructions from the REST API. They replace what the `action` URL would answer. */
+  #newTwiml: string | undefined;
 
   private constructor(publicUrl: string, options: PhoneOptions) {
     this.#publicUrl = publicUrl;
     this.#options = options;
+  }
+
+  static #find(callSid: string): FakePhone {
+    const phone = FakePhone.#inCall.get(callSid);
+    if (!phone) throw new Error("There is no such call in progress");
+    return phone;
   }
 
   static async dial(publicUrl: string, options: PhoneOptions = {}): Promise<FakePhone> {
@@ -176,6 +192,7 @@ export class FakePhone {
     const local = localUrl ? url.replace(/^wss?:\/\/[^/]+/, localUrl.replace(/^http/, "ws")) : url;
     const socket = new WebSocket(local, { headers: this.#options.sign?.(url, {}) ?? {} });
     this.#socket = socket;
+    FakePhone.#inCall.set(this.callSid, this);
     socket.on("message", (data) => this.#receive(data.toString()));
     socket.on("close", () => void this.#afterSession());
     await new Promise<void>((resolve, reject) => {
@@ -217,18 +234,28 @@ export class FakePhone {
       this.listensFor = message.transcriptionLanguage;
     } else if (message.type === "end") {
       this.#handoffData = message.handoffData;
-      this.#cutOff(this.#sentence);
+      // As on real calls: `end` does not cut the voice off. What has arrived is still spoken.
+      const text = this.#sentence.trim();
+      this.#sentence = "";
+      if (text) this.#add({ who: "agent", text, lang: "", interruptible: true });
       this.#socket?.close(1000);
     }
   }
 
+  #redirect(twiml: string): void {
+    this.#newTwiml = twiml;
+    this.#cutOff(this.#sentence);
+    this.#socket?.close(1000);
+  }
+
   async #afterSession(): Promise<void> {
+    FakePhone.#inCall.delete(this.callSid);
     try {
       const twiml = await this.#post(this.#actionUrl, {
         SessionStatus: this.#handoffData === undefined ? "completed" : "ended",
         ...(this.#handoffData === undefined ? {} : { HandoffData: this.#handoffData }),
       });
-      this.#afterCall(twiml);
+      this.#afterCall(this.#newTwiml ?? twiml);
     } catch (error) {
       this.finalTwiml = String(error);
     }

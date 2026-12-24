@@ -161,6 +161,8 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     const twiml = await phone.ends();
     const late = phone.tokens.filter((t) => t.at > stoppedAt);
     check(`not one word after STOP (took ${stoppedAt - before} ms)`, late.length === 0);
+    const cutOff = phone.lines.findLast((l) => l.who === "agent")?.text ?? "";
+    check("the voice is cut off in the middle of the sentence", cutOff.endsWith("—"));
     check("the last sentence says that a person stopped it", twiml.includes("has stopped this call"));
     check("the line is closed", twiml.includes("<Hangup/>"));
     const { calls, log } = await officer.state();
@@ -271,7 +273,7 @@ async function play(
     MS_PER_CHARACTER: "1",
     ...env,
   });
-  const app = await startApp(config, { llm });
+  const app = await startApp(config, { llm, control: FakePhone.control });
   const output: string[] = [];
   const phones: FakePhone[] = [];
   let ok = true;

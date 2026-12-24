@@ -57,6 +57,8 @@ export function startTwiml(
   };
   // Flux has its own turn detection, Twilio's does not apply to it.
   if (!detect && config.turnDetection) attributes.turnDetection = "true";
+  // Twilio keeps hints per language. After a change of language the session sends them again.
+  if (!detect && config.speechHints.length > 0) attributes.hints = config.speechHints.join(",");
   if (config.measure) attributes.events = "speaker-events";
 
   const relay = connect.conversationRelay(attributes as unknown as RelayAttributes);
@@ -94,6 +96,14 @@ export function refusedTwiml(locales: Locales, emergencyNumber: EmergencyNumber)
   return response.toString();
 }
 
+/** The last words of a call that a person on duty stopped. */
+export function stoppedTwiml(locale: Locale, emergencyNumber: EmergencyNumber, voice?: Voice): string {
+  const response = new twilio.twiml.VoiceResponse();
+  say(response, "stopped", emergencyNumber, locale, voice);
+  response.hangup();
+  return response.toString();
+}
+
 /** Twilio's code for an invalid provider, model, voice or language combination. */
 const INVALID_PARAMETER = "64101";
 
@@ -122,13 +132,12 @@ export function afterTwiml(config: Config, locales: Locales, call: AfterCall): s
     return startTwiml(config, locales, { isRetry: true, outbound: call.outbound ?? false });
   }
 
-  const response = new twilio.twiml.VoiceResponse();
   const locale = locales.byId(handoff?.language || call.language || "") ?? locales.default;
   const voice = handoff?.voice ?? call.voice;
+  if (handoff?.reason === "stopped") return stoppedTwiml(locale, emergencyNumber, voice);
 
-  if (handoff?.reason === "stopped") {
-    say(response, "stopped", emergencyNumber, locale, voice);
-  } else if (handoff?.reason === "human" && config.dutyPhone) {
+  const response = new twilio.twiml.VoiceResponse();
+  if (handoff?.reason === "human" && config.dutyPhone) {
     const spoken = new URLSearchParams({ language: locale.id, voice: voice ?? locale.voice });
     const action = `${config.publicUrl}/voice/dialled?${spoken}`;
     const timeLimit = Math.ceil(config.timings.maxCallMs / 1000);

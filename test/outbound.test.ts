@@ -38,7 +38,7 @@ async function start(env: Env = {}) {
     MS_PER_CHARACTER: "0",
     ...env,
   });
-  const app = await startApp(config, { llm: new ScriptedClient(1), control: { hangUp: async () => {} } });
+  const app = await startApp(config, { llm: new ScriptedClient(1), control: FakePhone.control });
   const toLocal = (url: string) =>
     url.replace(PUBLIC_URL, app.localUrl).replace(/^wss:\/\/[^/]+/, app.localUrl.replace("http", "ws"));
   return { app, dataDir, toLocal };

@@ -39,6 +39,8 @@ const tool = (name: string, input: Record<string, unknown> = {}): LlmEvent => ({
 const SAVE = tool("save_report", {
   category: "pay",
   summary: "Not paid for three weeks.",
+  location: "Venlo",
+  employer: "unknown",
   caller_confirmed: true,
 });
 const SEND = tool("request_send", { to: "authority" });
@@ -48,7 +50,19 @@ function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
   const config = loadConfig({ DATA_DIR: dataDir, MS_PER_CHARACTER: "0", ...env });
   const llm = new Puppet(answers);
   const cut: string[] = [];
-  const line = new Line(config, { llm, control: { hangUp: async (sid) => void cut.push(sid) } });
+  /** The TwiML of every STOP. Put an error in `api.down` and Twilio's API is out of order. */
+  const interrupted: string[] = [];
+  const api: { down?: Error } = {};
+  const line = new Line(config, {
+    llm,
+    control: {
+      hangUp: async (sid) => void cut.push(sid),
+      redirect: async (_, twiml) => {
+        if (api.down) throw api.down;
+        interrupted.push(twiml);
+      },
+    },
+  });
   const sent: ToTwilio[] = [];
   const numbers = { from, to: "+310000567", outbound: false };
   const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", ...numbers } as const;
@@ -59,6 +73,8 @@ function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
     line,
     llm,
     cut,
+    interrupted,
+    api,
     sent,
     session,
     speech,
@@ -257,6 +273,7 @@ test("STOP silences the agent at once and cancels what was waiting", async () =>
   await c.says("Yes.");
   await c.says("How long does it take?");
   c.session.stop("Robin");
+  assert.match(c.interrupted.join(), /has stopped this call.*1 1 2.*<Hangup\/>/, "at once, not after `end`");
   const after = c.sent.length;
   assert.deepEqual(c.sent.at(-1), {
     type: "end",
@@ -269,6 +286,41 @@ test("STOP silences the agent at once and cancels what was waiting", async () =>
   assert.equal(c.approval()?.state, "cancelled");
   assert.deepEqual(c.cut, ["CA1"], "Twilio did not end the session, so the call is cut");
   assert.ok(c.log().includes("call.stopped"));
+  c.line.close();
+});
+
+test("if STOP cannot interrupt the voice, the call is cut at once", async () => {
+  const c = call([["A long ", 50, "story."]], { HARD_STOP_MS: "60000" });
+  await c.says("Tell me.");
+  c.api.down = new Error("no answer from Twilio");
+  c.session.stop("Robin");
+  await sleep(5);
+  assert.deepEqual(c.cut, ["CA1"]);
+  c.line.close();
+});
+
+test("a report names the place and the employer, or says that they are not known", async () => {
+  const facts = { category: "pay", summary: "Not paid.", caller_confirmed: true };
+  const vague = tool("save_report", facts);
+  const full = tool("save_report", { ...facts, location: "Venlo, Netherlands", employer: "Unknown" });
+  const c = call([[vague], [full], [SEND]]);
+  await c.says("That is right.");
+  assert.equal(c.session.view.report?.location, "Venlo, Netherlands");
+  await c.says("Please send it.");
+  assert.match(c.approval()?.text ?? "", /Where: Venlo, Netherlands\nEmployer: not given/);
+  c.line.close();
+});
+
+test("names to expect are sent again when the language changes", () => {
+  const c = call([], { SPEECH_HINTS: "Venlo, Den Bosch" });
+  c.press("2");
+  const change = c.sent.find((m) => m.type === "language");
+  assert.deepEqual(change, {
+    type: "language",
+    ttsLanguage: "pl-PL",
+    transcriptionLanguage: "pl-PL",
+    hints: "Venlo,Den Bosch",
+  });
   c.line.close();
 });
 
@@ -349,6 +401,8 @@ test("the log never holds what the caller said, their name or their number", asy
   const named = tool("save_report", {
     category: "pay",
     summary: "Not paid for three weeks.",
+    location: "Venlo",
+    employer: "unknown",
     caller_name: "Jo Example",
     caller_confirmed: true,
   });
@@ -365,6 +419,7 @@ test("a name the caller did not release stays out of the report, even if the mod
     category: "pay",
     summary: "Caller (Jo Example) says Jo's pay is three weeks late. The agency will not answer.",
     location: "Jo Example's room",
+    employer: "unknown",
     caller_name: "Jo Example",
     caller_confirmed: true,
   });

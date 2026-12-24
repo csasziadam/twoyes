@@ -25,6 +25,7 @@ import { callerOf, type FromTwilio, type Handoff, type SetupMessage, type ToTwil
 import { CATEGORIES, newId, type Report, reportText, type Store } from "./store.ts";
 import { isPhoneNumber } from "./limits.ts";
 import { containsAny, forSpeech, maskPhone, normalise, readAnswer } from "./text.ts";
+import { stoppedTwiml } from "./twiml.ts";
 import { PHONE_CODE_LENGTH } from "./visitors.ts";
 
 export interface SessionDeps {
@@ -37,6 +38,8 @@ export interface SessionDeps {
   timings: Timings;
   /** The menu needs a key press or a word. Detection reads the language from each prompt. */
   detectLanguage: boolean;
+  /** Names the speech recognition should expect, see `Config`. */
+  speechHints: readonly string[];
   canTransfer: boolean;
   /** Gives the call to the visitor with this phone code. Missing if there is no test page. */
   claimTestCall: ((phoneCode: string) => boolean) | undefined;
@@ -205,14 +208,15 @@ export class CallSession {
   }
 
   /**
-   * The red button. From this line on the caller hears nothing more from the agent:
-   * `#emit` drops every sentence once the state is no longer "live".
+   * The red button. From this line on not one more word is sent: `#emit` drops every sentence
+   * once the state is no longer "live". `#interrupt` silences what Twilio already has.
    */
   stop(by: string): void {
     if (this.view.state !== "live") return;
     this.view.state = "stopped";
     this.#abandonTurn();
     this.#clearTimers();
+    void this.#interrupt();
     this.#end("stopped");
     this.#cutIfStillOpen();
     this.#note(`Stopped by ${by}`);
@@ -522,6 +526,8 @@ export class CallSession {
     const input = call.input;
     const field = (name: string) =>
       typeof input[name] === "string" ? (input[name] as string).trim() : "";
+    /** The model has to say so if it does not know. The report then says "not given". */
+    const fact = (name: string) => (normalise(field(name)) === "unknown" ? "" : field(name));
     const refuse = (result: string) => ({ result, isError: true });
 
     switch (call.name) {
@@ -532,6 +538,10 @@ export class CallSession {
           return refuse("Not saved. Read the report back and ask the caller if it is right.");
         }
         const known = this.view.report;
+        // Left out, these ended up in the summary only, and the report said "not given".
+        if (!known && !this.view.emergency && !(field("location") && field("employer"))) {
+          return refuse('location and employer are required. Write "unknown" if the caller does not know.');
+        }
         const report: Report = {
           id: known?.id ?? newId("SL"),
           callSid: this.callSid,
@@ -539,8 +549,8 @@ export class CallSession {
           savedAt: new Date().toISOString(),
           category,
           summary: field("summary"),
-          location: field("location") || (known?.location ?? ""),
-          employer: field("employer") || (known?.employer ?? ""),
+          location: fact("location") || (known?.location ?? ""),
+          employer: fact("employer") || (known?.employer ?? ""),
           callerName: field("caller_name") || (known?.callerName ?? ""),
         };
         this.#deps.store.saveReport(report);
@@ -765,6 +775,21 @@ export class CallSession {
     this.#send({ type: "end", handoffData: JSON.stringify(handoff) });
   }
 
+  /**
+   * On real calls Twilio read out everything it had received before it acted on `end`, and that
+   * can be many seconds. New instructions for the call do not wait. `end` is sent as well, in
+   * case the API cannot be reached.
+   */
+  async #interrupt(): Promise<void> {
+    try {
+      const lastWords = stoppedTwiml(this.#locale, this.emergencyNumber, this.voice);
+      await this.#deps.control.redirect(this.callSid, lastWords);
+    } catch (error) {
+      console.error(`[${this.callSid}] could not interrupt the call: ${error}`);
+      await this.#hangUp();
+    }
+  }
+
   #cutIfStillOpen(): void {
     this.#hardStopTimer = setTimeout(() => void this.#hangUp(), this.#deps.timings.hardStopMs);
   }
@@ -817,7 +842,13 @@ export class CallSession {
     this.view.language = locale.name;
     // With detection, Twilio already listens for all languages at once.
     if (isNew && !this.#deps.detectLanguage) {
-      this.#emit({ type: "language", ttsLanguage: locale.code, transcriptionLanguage: locale.code });
+      const hints = this.#deps.speechHints.join(",");
+      this.#emit({
+        type: "language",
+        ttsLanguage: locale.code,
+        transcriptionLanguage: locale.code,
+        ...(hints ? { hints } : {}),
+      });
     }
     this.#deps.onChange();
   }

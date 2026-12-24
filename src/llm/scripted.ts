@@ -114,7 +114,14 @@ function nextStep({ system, messages, language }: LlmRequest): Step {
       Object.entries(CATEGORY_WORDS).find(([, words]) => containsAny(summary, words))?.[0] ??
       "other";
     const [what = summary, where = ""] = facts;
-    const input = { category, summary: what, location: where, caller_confirmed: true };
+    // It asks for both in one question and cannot tell the employer from the place.
+    const input = {
+      category,
+      summary: what,
+      location: where || "unknown",
+      employer: "unknown",
+      caller_confirmed: true,
+    };
     return { tool: { name: "save_report", input } };
   }
   return { text: facts.length < 2 ? say.askWhere : say.readBack(summary) };

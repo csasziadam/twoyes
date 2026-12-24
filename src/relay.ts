@@ -57,7 +57,7 @@ export type FromTwilio =
 
 export type ToTwilio =
   | { type: "text"; token: string; last: boolean; lang: string; interruptible?: boolean }
-  | { type: "language"; ttsLanguage: string; transcriptionLanguage: string }
+  | { type: "language"; ttsLanguage: string; transcriptionLanguage: string; hints?: string }
   | { type: "config"; language: { code: string; voice: string }[] }
   | { type: "end"; handoffData: string };
 
