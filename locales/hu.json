@@ -13,7 +13,9 @@
     "female": "E8fGKK3OUNrGTdmkyRdt",
     "male": "TumdjBNWanlT3ysvclWh"
   },
-  "sayVoice": "Google.hu-HU-Wavenet-B",
+  "sayVoices": {
+    "female": "Google.hu-HU-Wavenet-B"
+  },
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

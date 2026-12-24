@@ -259,7 +259,7 @@ test("STOP silences the agent at once and cancels what was waiting", async () =>
   const after = c.sent.length;
   assert.deepEqual(c.sent.at(-1), {
     type: "end",
-    handoffData: '{"reason":"stopped","language":"en"}',
+    handoffData: '{"reason":"stopped","language":"en","voice":"male"}',
   });
   await c.says("Hello?");
   c.press("0");
@@ -443,5 +443,19 @@ test("the caller can change the voice at any time, for every language", async ()
   assert.equal(voices()?.[0]?.voice, list[0]!.voices.female);
   assert.match(c.speech(), /this voice.*Say yes or no/, "the open question is asked again");
   assert.equal(c.approval()?.state, "awaiting_caller", "changing the voice is not an answer");
+  c.line.close();
+});
+
+test("in an emergency a new language brings the number again, not an offer of voices", async () => {
+  const c = call([[tool("switch_language", { language: "en" })]]);
+  await c.says("There is a fire in our house.");
+  c.sent.length = 0;
+  c.press("2");
+  assert.match(c.speech(), /<language>.*zadzwonić pod 112/);
+  assert.doesNotMatch(c.speech(), /głos|9/);
+  c.sent.length = 0;
+  await c.says("English is better for me.", "pl-PL");
+  assert.match(c.speech(), /<language>.*call 1 1 2 now/, "also when the model switches");
+  assert.doesNotMatch(c.speech(), /press 9/);
   c.line.close();
 });

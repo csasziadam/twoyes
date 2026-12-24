@@ -4,7 +4,14 @@
  */
 import twilio from "twilio";
 import type { Config } from "./config.ts";
-import { type EmergencyNumber, type Locales, type PhraseKey, phrase } from "./locales.ts";
+import {
+  type EmergencyNumber,
+  type Locale,
+  type Locales,
+  type PhraseKey,
+  phrase,
+  type Voice,
+} from "./locales.ts";
 import type { Handoff } from "./relay.ts";
 
 type VoiceResponse = InstanceType<typeof twilio.twiml.VoiceResponse>;
@@ -60,14 +67,23 @@ export function startTwiml(config: Config, locales: Locales, isRetry = false): s
   return response.toString();
 }
 
+/** Twilio itself speaks, in the voice the caller chose if it has one like that. */
+function say(
+  response: VoiceResponse,
+  key: PhraseKey,
+  number: EmergencyNumber,
+  locale: Locale,
+  choice: Voice = locale.voice,
+): void {
+  const voice = locale.sayVoices[choice] ?? locale.sayVoices.female;
+  response.say({ language: locale.code, voice } as never, phrase(locale, key, number));
+}
+
 /** The line takes no more calls for now. Nobody is turned away without the emergency number. */
 export function refusedTwiml(locales: Locales, emergencyNumber: EmergencyNumber): string {
   const response = new twilio.twiml.VoiceResponse();
   // The caller has not picked a language yet, so they hear all of them.
-  for (const locale of locales.list) {
-    const voice = { language: locale.code, voice: locale.sayVoice } as never;
-    response.say(voice, phrase(locale, "lineFull", emergencyNumber));
-  }
+  for (const locale of locales.list) say(response, "lineFull", emergencyNumber, locale);
   response.hangup();
   return response.toString();
 }
@@ -78,6 +94,9 @@ const INVALID_PARAMETER = "64101";
 export interface AfterCall {
   handoff: Handoff | undefined;
   emergencyNumber: EmergencyNumber;
+  /** How the line spoke last. Needed if the session broke off without a handoff. */
+  language?: string | undefined;
+  voice?: Voice | undefined;
   sessionStatus?: string | undefined;
   errorCode?: string | undefined;
   isRetry?: boolean;
@@ -97,21 +116,19 @@ export function afterTwiml(config: Config, locales: Locales, call: AfterCall): s
   }
 
   const response = new twilio.twiml.VoiceResponse();
-  const locale = locales.byId(handoff?.language ?? "") ?? locales.default;
-  const say = (key: PhraseKey) => {
-    const voice = { language: locale.code, voice: locale.sayVoice } as never;
-    response.say(voice, phrase(locale, key, emergencyNumber));
-  };
+  const locale = locales.byId(handoff?.language || call.language || "") ?? locales.default;
+  const voice = handoff?.voice ?? call.voice;
 
   if (handoff?.reason === "stopped") {
-    say("stopped");
+    say(response, "stopped", emergencyNumber, locale, voice);
   } else if (handoff?.reason === "human" && config.dutyPhone) {
-    const action = `${config.publicUrl}/voice/dialled?language=${locale.id}`;
+    const spoken = new URLSearchParams({ language: locale.id, voice: voice ?? locale.voice });
+    const action = `${config.publicUrl}/voice/dialled?${spoken}`;
     const timeLimit = Math.ceil(config.timings.maxCallMs / 1000);
     response.dial({ action, method: "POST", timeout: 25, timeLimit }, config.dutyPhone);
     return response.toString();
   } else if (call.sessionStatus === "failed") {
-    say("technical");
+    say(response, "technical", emergencyNumber, locale, voice);
   }
   response.hangup();
   return response.toString();
@@ -123,12 +140,12 @@ export function dialledTwiml(
   languageId: string,
   dialStatus: string,
   emergencyNumber: EmergencyNumber,
+  voice?: Voice,
 ): string {
   const response = new twilio.twiml.VoiceResponse();
   if (dialStatus !== "completed") {
     const locale = locales.byId(languageId) ?? locales.default;
-    const voice = { language: locale.code, voice: locale.sayVoice } as never;
-    response.say(voice, phrase(locale, "nobodyAnswered", emergencyNumber));
+    say(response, "nobodyAnswered", emergencyNumber, locale, voice);
   }
   response.hangup();
   return response.toString();

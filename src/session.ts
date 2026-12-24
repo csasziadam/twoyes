@@ -14,9 +14,9 @@ import {
   type Locale,
   type Locales,
   type PhraseKey,
+  parseVoice,
   phrase,
   VOICE_KEY,
-  VOICES,
   type Voice,
 } from "./locales.ts";
 import type { DecisionLog } from "./log.ts";
@@ -170,6 +170,10 @@ export class CallSession {
     return this.#locale.id;
   }
 
+  get voice(): Voice {
+    return this.#voice ?? this.#locale.voice;
+  }
+
   handle(message: FromTwilio): void {
     if (this.view.state !== "live" || this.#finishing) return;
     try {
@@ -320,16 +324,14 @@ export class CallSession {
     if (!locale) return;
     this.#abandonTurn();
     this.#addLine("caller", `[key ${digit}]`);
-    this.#useLanguage(locale);
-    this.#say("ready");
+    this.#continueIn(locale);
   }
 
   /** Switches to the voice the caller asked for, or else to the other one, in every language. */
   #changeVoice(wanted?: Voice): void {
     const { brake, locales } = this.#deps;
     this.#abandonTurn();
-    const now = this.#voice ?? this.#locale.voice;
-    const voice = wanted ?? (now === "female" ? "male" : "female");
+    const voice = wanted ?? (this.voice === "female" ? "male" : "female");
     this.#voice = voice;
     const language = locales.list.map(({ code, voices }) => ({ code, voice: voices[voice] }));
     this.#emit({ type: "config", language });
@@ -597,12 +599,14 @@ export class CallSession {
           const offered = this.#deps.locales.list.map((l) => l.name).join(", ");
           return refuse(`This line only offers ${offered}.`);
         }
+        const result = `The call is now in ${locale.name}. Continue in ${locale.name}.`;
+        if (this.view.emergency) return { result, then: () => this.#continueIn(locale) };
         this.#useLanguage(locale);
-        return { result: `The call is now in ${locale.name}. Continue in ${locale.name}.` };
+        return { result };
       }
 
       case "change_voice": {
-        const wanted = VOICES.find((v) => v === field("to"));
+        const wanted = parseVoice(field("to"));
         return { result: "The voice is changed.", then: () => this.#changeVoice(wanted) };
       }
 
@@ -757,7 +761,7 @@ export class CallSession {
   }
 
   #end(reason: Handoff["reason"]): void {
-    const handoff: Handoff = { reason, language: this.#locale.id };
+    const handoff: Handoff = { reason, language: this.language, voice: this.voice };
     this.#send({ type: "end", handoffData: JSON.stringify(handoff) });
   }
 
@@ -791,9 +795,15 @@ export class CallSession {
     if (normalise(text).split(" ").length > MAX_WORDS_TO_PICK_LANGUAGE) return false;
     const locale = this.#deps.locales.list.find((l) => containsAny(text, l.spokenNames));
     if (!locale) return false;
-    this.#useLanguage(locale);
-    this.#say("ready");
+    this.#continueIn(locale);
     return true;
+  }
+
+  /** In an emergency the caller hears the number again, now in words they understand. */
+  #continueIn(locale: Locale): void {
+    this.#useLanguage(locale);
+    if (this.view.emergency) this.#say("emergency", { interruptible: false });
+    else this.#say("ready");
   }
 
   #useLanguage(locale: Locale | undefined): void {

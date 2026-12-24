@@ -230,8 +230,9 @@ export class FakePhone {
 
   /** Twilio itself speaks the last sentences. */
   #afterCall(twiml: string): void {
-    for (const [, lang = "", text = ""] of twiml.matchAll(/<Say language="([^"]*)"[^>]*>([^<]*)</g)) {
-      this.#add({ who: "twilio", text, lang, interruptible: false });
+    const sentences = /<Say language="([^"]*)" voice="([^"]*)"[^>]*>([^<]*)</g;
+    for (const [, lang = "", voice, text = ""] of twiml.matchAll(sentences)) {
+      this.#add({ who: "twilio", text, lang, interruptible: false, voice });
     }
     this.finalTwiml = twiml;
   }

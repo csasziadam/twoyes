@@ -13,7 +13,10 @@
     "female": "OlBRrVAItyi00MuGMbna",
     "male": "UNBIyLbtFB9k7FKW8wJv"
   },
-  "sayVoice": "Polly.Laura-Neural",
+  "sayVoices": {
+    "female": "Polly.Laura-Neural",
+    "male": "Google.nl-NL-Wavenet-G"
+  },
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

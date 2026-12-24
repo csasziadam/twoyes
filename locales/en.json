@@ -11,7 +11,10 @@
     "female": "hirW4m9pmnP4XSEykXGe",
     "male": "Fahco4VZzobUeiPqni1S"
   },
-  "sayVoice": "Polly.Amy-Neural",
+  "sayVoices": {
+    "female": "Polly.Amy-Neural",
+    "male": "Polly.Brian-Neural"
+  },
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

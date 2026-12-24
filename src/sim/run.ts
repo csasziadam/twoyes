@@ -201,9 +201,9 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("the call is stopped", (await phone.ends()).includes("has stopped this call"));
   },
 
-  async "The caller changes the voice, with a key and by asking"({ dial, check }) {
+  async "The caller changes the voice, with a key and by asking"({ officer, dial, check }) {
     const english = locale("en").voices;
-    const polish = locale("pl").voices;
+    const { voices: polish, sayVoices } = locale("pl");
     const phone = await dial();
     const greeting = await phone.hears(/automated assistant/);
     check("the call starts at once, with the default voice", greeting.voice === english.male);
@@ -217,8 +217,10 @@ const scenarios: Record<string, (scene: Scene) => Promise<void>> = {
     check("in the next language too", (await phone.hears(/Co się stało/)).voice === polish.female);
     phone.say("Poproszę męski głos.");
     check("asking for it works as well", (await phone.hears(/tym głosem/)).voice === polish.male);
-    phone.hangUp();
+    await officer.stop(phone.callSid);
     await phone.ends();
+    const closing = phone.lines.at(-1);
+    check("the sentence after STOP has a male voice too", closing?.voice === sayVoices.male);
   },
 
   async "Polish: the first model hangs, the backup answers"({ dial, check }) {

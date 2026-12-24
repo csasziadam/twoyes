@@ -14,7 +14,10 @@
     "female": "W0sqKm1Sfw1EzlCH14FQ",
     "male": "k2f12ez8JpLyMzQA2fau"
   },
-  "sayVoice": "Polly.Ola-Neural",
+  "sayVoices": {
+    "female": "Polly.Ola-Neural",
+    "male": "Google.pl-PL-Wavenet-G"
+  },
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "112",

@@ -51,6 +51,10 @@ export type EmergencyNumber = (typeof EMERGENCY_NUMBERS)[number];
 export const VOICES = ["female", "male"] as const;
 export type Voice = (typeof VOICES)[number];
 
+export function parseVoice(value: unknown): Voice | undefined {
+  return VOICES.find((voice) => voice === value);
+}
+
 /** Works during the whole call, so no language can have it as its own key. */
 export const VOICE_KEY = "9";
 
@@ -69,8 +73,11 @@ export interface Locale {
   voice: Voice;
   /** ElevenLabs voice IDs of native speakers, from the voice list in Twilio's documentation. */
   voices: Record<Voice, string>;
-  /** Voice for the one sentence after a STOP. By then the relay session is already closed. */
-  sayVoice: string;
+  /**
+   * Twilio's own voices, for a sentence before or after the relay session, for example after a
+   * STOP. Twilio lists no male one for Hungarian and Romanian.
+   */
+  sayVoices: { female: string; male?: string };
   /** Deepgram model used when the language is chosen, not detected. */
   speechModel: string;
   /** How to write each emergency number so that the voice reads it naturally. */
@@ -130,7 +137,6 @@ const TEXT_FIELDS = [
   "code",
   "name",
   "digit",
-  "sayVoice",
   "speechModel",
   "style",
 ] as const;
@@ -148,6 +154,7 @@ export function validateLocale(raw: unknown, source: string): Locale {
   for (const voice of VOICES) {
     if (!locale.voices?.[voice]) problems.push(`voices.${voice}`);
   }
+  if (!locale.sayVoices?.female) problems.push("sayVoices.female");
   for (const number of EMERGENCY_NUMBERS) {
     if (!locale.spokenNumbers?.[number]) problems.push(`spokenNumbers.${number}`);
   }

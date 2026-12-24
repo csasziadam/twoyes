@@ -14,7 +14,9 @@
     "female": "neZC2DQ42NvDV1SyoMxN",
     "male": "OlBp4oyr3FBAGEAtJOnU"
   },
-  "sayVoice": "Google.ro-RO-Wavenet-B",
+  "sayVoices": {
+    "female": "Google.ro-RO-Wavenet-B"
+  },
   "speechModel": "nova-3-general",
   "spokenNumbers": {
     "112": "1 1 2",

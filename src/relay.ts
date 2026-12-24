@@ -4,6 +4,8 @@
  * and, for `config`, https://www.twilio.com/docs/voice/conversationrelay/dynamic-configuration
  */
 
+import { parseVoice, type Voice } from "./locales.ts";
+
 export interface SetupMessage {
   type: "setup";
   sessionId: string;
@@ -52,6 +54,7 @@ export type ToTwilio =
 export interface Handoff {
   reason: "stopped" | "human" | "done";
   language: string;
+  voice?: Voice | undefined;
 }
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
@@ -102,7 +105,7 @@ export function parseHandoff(raw: string | undefined): Handoff | undefined {
   try {
     const data = JSON.parse(raw);
     if (!["stopped", "human", "done"].includes(data?.reason)) return undefined;
-    return { reason: data.reason, language: text(data.language) };
+    return { reason: data.reason, language: text(data.language), voice: parseVoice(data.voice) };
   } catch {
     return undefined;
   }

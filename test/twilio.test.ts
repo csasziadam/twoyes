@@ -8,7 +8,8 @@ import { afterTwiml, dialledTwiml, startTwiml } from "../src/twiml.ts";
 
 const PUBLIC_URL = "https://line.example.com";
 const config = (env: Env = {}) => loadConfig({ PUBLIC_URL, ...env });
-const locales = loadLocales(join(import.meta.dirname, "..", "locales"), ["en", "pl"]);
+const DIR = join(import.meta.dirname, "..", "locales");
+const locales = loadLocales(DIR, ["en", "pl"]);
 const DETECT = { LANGUAGE_MODE: "detect", DETECT_SPEECH_MODEL: "flux-general-multi-v1.5" };
 
 test("an incoming call is connected to our WebSocket", () => {
@@ -43,19 +44,35 @@ test("if Twilio refuses the Flux model, the caller gets the menu, but only once"
 });
 
 test("after STOP the caller hears one sentence in their language, then the line closes", () => {
-  const handoff = { reason: "stopped", language: "pl" } as const;
+  const handoff = { reason: "stopped", language: "pl", voice: "female" } as const;
   const twiml = afterTwiml(config(), locales, { handoff, emergencyNumber: "112" });
   assert.match(twiml, /<Say language="pl-PL" voice="Polly\.Ola-Neural">Rozmowa została zatrzymana/);
   assert.match(twiml, /<Hangup\/>/);
   assert.doesNotMatch(twiml, /<Dial|<Connect/);
 });
 
+test("Twilio's own sentences keep the language and the voice of the call", () => {
+  const all = loadLocales(DIR, ["en", "pl", "ro", "hu", "nl"]);
+  const spoken = (language: string, voice: "female" | "male") => {
+    // The session broke off, so there is no handoff.
+    const call = { handoff: undefined, emergencyNumber: "112", language, voice } as const;
+    return afterTwiml(config(), all, { ...call, sessionStatus: "failed" }).match(/<Say [^>]*>/)?.[0];
+  };
+  assert.equal(spoken("pl", "male"), '<Say language="pl-PL" voice="Google.pl-PL-Wavenet-G">');
+  assert.equal(spoken("nl", "female"), '<Say language="nl-NL" voice="Polly.Laura-Neural">');
+  // Twilio has no male Hungarian voice of its own.
+  assert.equal(spoken("hu", "male"), '<Say language="hu-HU" voice="Google.hu-HU-Wavenet-B">');
+  assert.match(dialledTwiml(all, "en", "busy", "112", "male"), /voice="Polly\.Brian-Neural"/);
+  assert.equal(parseHandoff('{"reason":"done","voice":"loud"}')?.voice, undefined);
+});
+
 test("a caller who wants a person is connected, and told if nobody answers", () => {
-  const handoff = { reason: "human", language: "en" } as const;
+  const handoff = { reason: "human", language: "en", voice: "female" } as const;
   const live = config({ DUTY_PHONE: "+310000000" });
   const twiml = afterTwiml(live, locales, { handoff, emergencyNumber: "112" });
   assert.match(twiml, /<Dial [^>]*timeout="25"[^>]*>\+310000000<\/Dial>/);
   assert.match(twiml, /<Dial [^>]*timeLimit="600"/);
+  assert.match(twiml, /dialled\?language=en&amp;voice=female"/);
   assert.match(dialledTwiml(locales, "en", "no-answer", "112"), /Nobody could pick up.*1 1 2/);
   assert.doesNotMatch(dialledTwiml(locales, "en", "completed", "112"), /<Say/);
 });

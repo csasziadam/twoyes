@@ -6,6 +6,7 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { emergencyNumberFor } from "./emergency.ts";
 import { HttpError, handleWith, readBody, reply } from "./http.ts";
 import type { Line } from "./line.ts";
+import { parseVoice } from "./locales.ts";
 import { parseFromTwilio, parseHandoff } from "./relay.ts";
 import type { CallSession } from "./session.ts";
 import { TestPage } from "./testpage.ts";
@@ -63,9 +64,11 @@ export function createPublicServer(line: Line): Server {
             // A stopped call stays stopped, even if Twilio's message about it got lost.
             handoff:
               call?.view.state === "stopped"
-                ? { reason: "stopped", language: call.language }
+                ? { reason: "stopped", language: call.language, voice: call.voice }
                 : parseHandoff(params.HandoffData),
             emergencyNumber,
+            language: call?.language,
+            voice: call?.voice,
             sessionStatus: params.SessionStatus,
             errorCode: params.ErrorCode,
             isRetry: url.searchParams.has("retry"),
@@ -74,7 +77,9 @@ export function createPublicServer(line: Line): Server {
         case "/voice/dialled": {
           line.limits.addSeconds(Number(params.DialCallDuration));
           const language = url.searchParams.get("language") ?? "";
-          twiml = dialledTwiml(locales, language, params.DialCallStatus ?? "", emergencyNumber);
+          const voice = parseVoice(url.searchParams.get("voice"));
+          const status = params.DialCallStatus ?? "";
+          twiml = dialledTwiml(locales, language, status, emergencyNumber, voice);
           break;
         }
         default:
