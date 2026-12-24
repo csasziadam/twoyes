@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { test } from "node:test";
+import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
+import { loadLocales, phrase, readLocaleFiles, validateLocale } from "../src/locales.ts";
+import { containsPhrase, forSpeech, maskPhone, readAnswer } from "../src/text.ts";
+
+const DIR = join(import.meta.dirname, "..", "locales");
+const locales = loadLocales(DIR, ["en", "pl", "ro", "hu", "nl"]);
+const locale = (id: string) => locales.byId(id)!;
+const en = locale("en");
+
+test("phrases match on whole words, without accents or punctuation", () => {
+  assert.ok(containsPhrase("Kolega KRWAWI!", "krwaw*"));
+  assert.ok(containsPhrase("Pożar", "pożar*"));
+  assert.ok(!containsPhrase("I know him", "no"));
+  assert.ok(!containsPhrase("the bus is late", "us is"));
+});
+
+test("only a plain yes counts as consent", () => {
+  for (const text of ["Yes.", "Yes, please do.", "Go ahead"]) {
+    assert.equal(readAnswer(text, en), "yes", text);
+  }
+  for (const text of ["No.", "Don't send it", "Stop"]) {
+    assert.equal(readAnswer(text, en), "no", text);
+  }
+  for (const text of [
+    "Okay",
+    "Yes, but not my name",
+    "Maybe yes",
+    "I don't know",
+    "What happens then?",
+    "Yes no",
+    "Yes I was telling my colleague about the other thing with the house",
+  ]) {
+    assert.equal(readAnswer(text, en), "unclear", text);
+  }
+  assert.equal(readAnswer("Tak.", locale("pl")), "yes");
+  assert.equal(readAnswer("Nie.", locale("pl")), "no");
+  assert.equal(readAnswer("Tak, ale bez nazwiska", locale("pl")), "unclear");
+});
+
+test("danger is recognised in the caller's language and in English", () => {
+  const dangerous: [string, string][] = [
+    ["en", "There's a fire in our house"],
+    ["en", "He is not breathing"],
+    ["en", "They locked us in the van"],
+    ["pl", "Kolega krwawi z głowy"],
+    ["pl", "W kuchni jest pożar!"],
+    ["pl", "Please, he is bleeding"],
+    ["hu", "Tűz van a szálláson"],
+    ["ro", "Este un incendiu"],
+    ["nl", "Er is brand in het huis"],
+  ];
+  for (const [id, text] of dangerous) {
+    assert.ok(soundsLikeDanger(text, locale(id), en), `${id}: ${text}`);
+  }
+  const harmless: [string, string][] = [
+    ["en", "It's not an emergency"],
+    ["en", "They fired me yesterday"],
+    ["en", "The heating is broken"],
+    ["pl", "Nie zapłacili mi za grudzień"],
+    ["hu", "Nem fizették ki a bérem"],
+  ];
+  for (const [id, text] of harmless) {
+    assert.ok(!soundsLikeDanger(text, locale(id), en), `${id}: ${text}`);
+  }
+});
+
+test("999 is for the UK, 112 for everyone else", () => {
+  assert.equal(emergencyNumberFor("+447700900123", "+310000567"), "999");
+  assert.equal(emergencyNumberFor("+480000000", "+442079460000"), "999");
+  assert.equal(emergencyNumberFor("+480000000", "+310000567"), "112");
+});
+
+test("every language has every sentence, voice and word list", () => {
+  const all = readLocaleFiles(DIR);
+  assert.deepEqual(all.map((l) => l.id).sort(), ["en", "hu", "nl", "pl", "ro"]);
+  assert.equal(new Set(all.map((l) => l.digit)).size, all.length, "digits are unique");
+  for (const l of all) {
+    // 0 is a person, and every sentence must be complete once the numbers are filled in.
+    assert.notEqual(l.digit, "0");
+    for (const key of Object.keys(l.phrases) as (keyof typeof l.phrases)[]) {
+      assert.doesNotMatch(phrase(l, key, "112"), /[{}]/, `${l.id}.${key}`);
+    }
+    for (const key of ["emergency", "stopped", "technical", "silenceEnd", "callback"] as const) {
+      assert.ok(l.phrases[key].includes("{number}"), `${l.id}.${key} names the number`);
+    }
+    // The answers we ask for must be understood.
+    assert.equal(readAnswer(l.yes[0]!, l), "yes", l.id);
+    assert.equal(readAnswer(l.no[0]!, l), "no", l.id);
+  }
+});
+
+test("an incomplete language file is refused", () => {
+  const broken = { ...en, phrases: { ...en.phrases, emergency: "" } };
+  assert.throws(() => validateLocale(broken, "xx.json"), /xx\.json.*phrases\.emergency/);
+});
+
+test("speech has no formatting and logs have no phone numbers", () => {
+  assert.equal(forSpeech("**Okay.**\n\n- Next"), "Okay. - Next");
+  assert.equal(maskPhone("+447700900123"), "+44•••123");
+});

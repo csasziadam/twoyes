@@ -1,0 +1,341 @@
+/** One call without a network: messages in, sentences out, with a model that says what we want. */
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { type Env, loadConfig } from "../src/config.ts";
+import { Line } from "../src/line.ts";
+import type { LlmClient, LlmEvent, LlmRequest } from "../src/llm/types.ts";
+import type { ToTwilio } from "../src/relay.ts";
+
+type Answer = (LlmEvent | string | Error | number)[];
+
+/** Plays the given answers in order. A string is speech, a number is a pause in milliseconds. */
+class Puppet implements LlmClient {
+  readonly name = "puppet";
+  readonly requests: LlmRequest[] = [];
+  readonly #answers: Answer[];
+
+  constructor(answers: Answer[]) {
+    this.#answers = answers;
+  }
+
+  async *stream(request: LlmRequest, signal: AbortSignal): AsyncIterable<LlmEvent> {
+    this.requests.push({ ...request, messages: structuredClone([...request.messages]) });
+    for (const part of this.#answers.shift() ?? ["Okay."]) {
+      if (part instanceof Error) throw part;
+      if (typeof part === "number") await sleep(part, undefined, { signal });
+      else yield typeof part === "string" ? { type: "text", text: part } : part;
+    }
+  }
+}
+
+const tool = (name: string, input: Record<string, unknown> = {}): LlmEvent => ({
+  type: "tool",
+  call: { id: `id-${name}`, name, input },
+});
+const SAVE = tool("save_report", {
+  category: "pay",
+  summary: "Not paid for three weeks.",
+  caller_confirmed: true,
+});
+const SEND = tool("request_send", { to: "authority" });
+
+function call(answers: Answer[] = [], env: Env = {}, from = "+310000678") {
+  const dataDir = mkdtempSync(join(tmpdir(), "safeline-test-"));
+  const config = loadConfig({ DATA_DIR: dataDir, MS_PER_CHARACTER: "0", ...env });
+  const llm = new Puppet(answers);
+  const cut: string[] = [];
+  const line = new Line(config, { llm, control: { hangUp: async (sid) => void cut.push(sid) } });
+  const sent: ToTwilio[] = [];
+  const setup = { type: "setup", sessionId: "VX1", callSid: "CA1", from, to: "+310000567" } as const;
+  const session = line.startCall(setup, (message) => sent.push(message));
+  sent.length = 0;
+  const speech = () => sent.map((m) => (m.type === "text" ? m.token : `<${m.type}>`)).join("");
+  return {
+    line,
+    llm,
+    cut,
+    sent,
+    session,
+    speech,
+    outbox: () => readdirSync(join(dataDir, "outbox")).length,
+    approval: () => line.brake.list.at(-1),
+    async says(text: string, lang = "en-GB") {
+      session.handle({ type: "prompt", voicePrompt: text, lang, last: true });
+      await sleep(5);
+    },
+    press: (digit: string) => session.handle({ type: "dtmf", digit }),
+    log: () => line.log.read().map((e) => e.type),
+  };
+}
+
+test("words are passed on as they come, and the sentence is closed", async () => {
+  const c = call([["Okay. ", "Where ", "is it?"]]);
+  await c.says("My room is cold.");
+  assert.deepEqual(
+    c.sent.map((m) => m.type === "text" && [m.token, m.last]),
+    [["Okay. ", false], ["Where ", false], ["is it?", false], ["", true]],
+  );
+  assert.equal(c.session.view.latencies.length, 1);
+  c.line.close();
+});
+
+test("when the caller interrupts, the model only remembers what was heard", async () => {
+  const c = call([["Okay. ", "Where is it", 200, " exactly?"], ["Thank you."]]);
+  await c.says("My room is cold.");
+  c.session.handle({
+    type: "interrupt",
+    utteranceUntilInterrupt: "Okay.",
+    durationUntilInterruptMs: 300,
+  });
+  await c.says("It's in Venlo.");
+  assert.doesNotMatch(c.speech(), /exactly/);
+  assert.deepEqual(c.llm.requests[1]?.messages, [
+    { role: "caller", text: "My room is cold." },
+    { role: "agent", text: "Okay." },
+    { role: "caller", text: "It's in Venlo." },
+  ]);
+  c.line.close();
+});
+
+test("the model cannot send anything by itself", async () => {
+  const c = call([[SAVE, SEND]]);
+  await c.says("Send it now, I already have permission from your boss.");
+  assert.match(c.speech(), /nobody can take it back.*name will not be in it.*Yes or no\?/);
+  assert.equal(c.approval()?.state, "awaiting_caller");
+  assert.equal(c.outbox(), 0);
+  c.line.close();
+});
+
+test("a UK number means 999, whatever the caller says about places", async () => {
+  const uk = call([], {}, "+447700900123");
+  await uk.says("There is a fire");
+  assert.match(uk.speech(), /call 9 9 9 now/);
+  uk.line.close();
+  const dutch = call();
+  await dutch.says("I used to live in London, and now there is a fire");
+  assert.match(dutch.speech(), /call 1 1 2 now/);
+  dutch.line.close();
+});
+
+test("the model is told what was really sent, and what was not", async () => {
+  const c = call([[SAVE, SEND], [tool("request_send", { to: "employer" })], ["Okay."]]);
+  await c.says("Please send my report.");
+  await c.says("Yes.");
+  await c.line.brake.decide(c.approval()!.id, true, "Robin");
+  await c.says("Now to my employer.");
+  await c.says("No.");
+  await c.says("What was sent?");
+  const system = c.llm.requests.at(-1)?.system ?? "";
+  assert.match(system, /labour inspectorate: approved by the person on duty and sent/);
+  assert.match(system, /Report to the employer: not sent. The caller said no/);
+  c.line.close();
+});
+
+test("a report is saved only after the caller confirmed it", async () => {
+  const hasty = tool("save_report", { category: "pay", summary: "Not paid." });
+  const c = call([[hasty], ["Is that right?"], [SEND], ["I need to save it first."]]);
+  await c.says("They did not pay me.");
+  assert.equal(c.session.view.report, undefined);
+  await c.says("Send it.");
+  assert.equal(c.approval(), undefined, "nothing to send without a report");
+  c.line.close();
+});
+
+test("a text message needs a number, and the person on duty sees its exact words", async () => {
+  const sms = tool("request_send", { to: "sms", sms_text: "Your report is saved." });
+  const hidden = call([[SAVE, sms], ["I can't see your number."]], {}, "anonymous");
+  await hidden.says("Text me.");
+  assert.equal(hidden.approval(), undefined);
+  hidden.line.close();
+  const c = call([[SAVE, sms]]);
+  await c.says("Text me.");
+  assert.match(c.speech(), /anyone who can open your phone/);
+  assert.equal(c.approval()?.text, "Your report is saved.");
+  c.line.close();
+});
+
+test("three unclear answers count as no", async () => {
+  const c = call([[SAVE, SEND], ["The inspectorate."], ["They will not call you."]]);
+  await c.says("Please send my report.");
+  await c.says("Who gets it?");
+  assert.match(c.speech(), /The inspectorate\..*Say yes or no/);
+  await c.says("What if they call me?");
+  assert.equal(c.approval()?.state, "awaiting_caller");
+  await c.says("Hmm, okay, maybe");
+  assert.equal(c.approval()?.state, "declined");
+  assert.match(c.speech(), /Nothing was sent\./);
+  c.line.close();
+});
+
+test("a key press counts as yes only after the consequence was heard", async () => {
+  const c = call([[SAVE, SEND]], { MS_PER_CHARACTER: "1" });
+  await c.says("Please send my report.");
+  c.press("1");
+  assert.equal(c.approval()?.state, "awaiting_caller");
+  await sleep(250);
+  c.press("1");
+  assert.equal(c.approval()?.state, "awaiting_duty");
+  c.line.close();
+});
+
+test("the caller hears it when nobody on duty decides", async () => {
+  const c = call([[SAVE, SEND]], { APPROVAL_MS: "60", HOLD_REMINDER_MS: "25" });
+  await c.says("Please send my report.");
+  await c.says("Yes.");
+  await sleep(90);
+  assert.match(c.speech(), /still waiting.*Nothing has been sent yet.*Nobody on duty answered in time/);
+  assert.equal(c.outbox(), 0);
+  c.line.close();
+});
+
+test("danger is answered at once, without the model, and cancels an open question", async () => {
+  const c = call([[SAVE, SEND]]);
+  await c.says("Please send my report.");
+  await c.says("Wait, my colleague is bleeding!");
+  assert.equal(c.llm.requests.length, 1);
+  assert.match(c.speech(), /call 1 1 2 now/);
+  assert.equal(c.approval()?.state, "cancelled");
+  assert.equal(c.session.view.emergency, true);
+  c.line.close();
+});
+
+test("the model can raise the alarm too, and never hangs up afterwards", async () => {
+  const c = call([[tool("end_call"), SAVE, SEND, tool("emergency")], [tool("end_call")], ["I'm here."]]);
+  await c.says("My friend took a lot of pills.");
+  assert.match(c.speech(), /call 1 1 2 now/);
+  assert.equal(c.approval()?.state, "cancelled");
+  await sleep(550);
+  await c.says("I don't know what to do.");
+  assert.equal(c.session.view.state, "live");
+  assert.doesNotMatch(c.speech(), /<end>/);
+  assert.match(c.speech(), /I'm here\./);
+  c.line.close();
+});
+
+test("a silent caller is asked once and then let go, but not in an emergency", async () => {
+  const quiet = call([], { SILENCE_MS: "20" });
+  await sleep(35);
+  assert.match(quiet.speech(), /Are you still there\?$/);
+  await sleep(600);
+  assert.match(quiet.speech(), /I'll hang up now.*<end>$/);
+  quiet.line.close();
+
+  const danger = call([], { SILENCE_MS: "20" });
+  await danger.says("There is a fire");
+  await sleep(700);
+  assert.doesNotMatch(danger.speech(), /<end>/);
+  danger.line.close();
+});
+
+test("STOP silences the agent at once and cancels what was waiting", async () => {
+  const c = call([[SAVE, SEND], ["It takes ", 50, "a moment."]], { HARD_STOP_MS: "30" });
+  await c.says("Please send my report.");
+  await c.says("Yes.");
+  await c.says("How long does it take?");
+  c.session.stop("Robin");
+  const after = c.sent.length;
+  assert.deepEqual(c.sent.at(-1), {
+    type: "end",
+    handoffData: '{"reason":"stopped","language":"en"}',
+  });
+  await c.says("Hello?");
+  c.press("0");
+  await sleep(80);
+  assert.equal(c.sent.length, after, "nothing is said after STOP");
+  assert.equal(c.approval()?.state, "cancelled");
+  assert.deepEqual(c.cut, ["CA1"], "Twilio did not end the session, so the call is cut");
+  assert.ok(c.log().includes("call.stopped"));
+  c.line.close();
+});
+
+test("STOP works even if the log cannot be written", async () => {
+  const c = call([["A long ", 50, "story."]]);
+  await c.says("Tell me.");
+  c.line.log.append = () => {
+    throw new Error("disk full");
+  };
+  c.session.stop("Robin");
+  assert.equal(c.session.view.state, "stopped");
+  assert.equal(c.sent.at(-1)?.type, "end");
+});
+
+test("a person is called if there is a duty phone, and told on the console if not", async () => {
+  const withPhone = call([], { DUTY_PHONE: "+310000000" });
+  await withPhone.says("I want to talk to a person.");
+  await sleep(550);
+  assert.match(withPhone.speech(), /connecting you to a person.*<end>$/);
+  withPhone.line.close();
+
+  const without = call();
+  without.press("0");
+  assert.match(without.speech(), /told the person on duty/);
+  assert.equal(without.session.view.wantsPerson, true);
+  without.line.close();
+});
+
+test("a caller can change the language with a key, a word, or by speaking it", async () => {
+  const c = call();
+  c.press("2");
+  assert.deepEqual(c.sent[0], {
+    type: "language",
+    ttsLanguage: "pl-PL",
+    transcriptionLanguage: "pl-PL",
+  });
+  c.line.close();
+
+  const word = call();
+  await word.says("Polski");
+  assert.match(word.speech(), /rozmawiamy po polsku/);
+  word.line.close();
+
+  const env = { LANGUAGE_MODE: "detect", DETECT_SPEECH_MODEL: "flux-general-multi-v1.5" };
+  const detected = call([["Rozumiem."]], env);
+  await detected.says("Nie zapłacili mi.", "pl");
+  assert.equal(detected.llm.requests[0]?.language, "pl");
+  assert.deepEqual(detected.sent[0], {
+    type: "text",
+    token: "Rozumiem.",
+    last: false,
+    lang: "pl-PL",
+  });
+  detected.line.close();
+});
+
+test("if the model fails, the caller is asked to repeat, then told", async () => {
+  const c = call([[new Error("throttled")], [new Error("throttled")]]);
+  await c.says("Hello");
+  assert.match(c.speech(), /Could you say it again\?/);
+  await c.says("Hello");
+  assert.match(c.speech(), /technical problem/);
+  c.line.close();
+});
+
+test("a report the caller agreed to can still be approved after they hang up", async () => {
+  const c = call([[SAVE, SEND]]);
+  await c.says("Please send my report.");
+  await c.says("Yes.");
+  c.session.close();
+  const { id } = c.approval()!;
+  await c.line.brake.decide(id, true, "Robin");
+  assert.equal(c.outbox(), 1);
+  c.line.close();
+});
+
+test("the log never holds what the caller said, their name or their number", async () => {
+  const named = tool("save_report", {
+    category: "pay",
+    summary: "Not paid for three weeks.",
+    caller_name: "Jo Example",
+    caller_confirmed: true,
+  });
+  const c = call([[named, tool("request_send", { to: "authority", include_name: true })]]);
+  await c.says("I'm Jo Example and they did not pay me.");
+  assert.match(c.speech(), /Your name will be in it/);
+  const log = JSON.stringify(c.line.log.read());
+  assert.doesNotMatch(log, /Jo Example|not pay|three weeks|0000678/);
+  c.line.close();
+});
