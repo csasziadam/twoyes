@@ -18,7 +18,7 @@ test("an incoming call is connected to our WebSocket", () => {
   assert.match(twiml, /<ConversationRelay [^>]*url="wss:\/\/line\.example\.com\/relay"/);
   assert.match(twiml, /dtmfDetection="true"/);
   assert.match(twiml, /transcriptionLanguage="en-GB"/);
-  assert.match(twiml, /<Language code="pl-PL"[^>]*voice="W0sqKm1Sfw1EzlCH14FQ"/);
+  assert.match(twiml, /<Language code="pl-PL"[^>]*voice="Bz1e1clEKwgN71Vx7cxj-v4"/);
 });
 
 test("detection asks for Flux and listens for all languages", () => {
