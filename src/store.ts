@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Approval } from "./brake.ts";
+import { withoutName } from "./text.ts";
 
 export const CATEGORIES = [
   "accommodation",
@@ -39,11 +40,12 @@ export function newId(prefix: string): string {
 
 /** The exact text that would leave the building. The person on duty sees this, word for word. */
 export function reportText(report: Report, includeName: boolean): string {
+  const text = (value: string) => (includeName ? value : withoutName(value, report.callerName));
   return [
     `Report ${report.id}`,
     `Subject: ${report.category}`,
-    `What happened: ${report.summary}`,
-    `Where: ${report.location || "not given"}`,
+    `What happened: ${text(report.summary)}`,
+    `Where: ${text(report.location) || "not given"}`,
     `Employer: ${report.employer || "not given"}`,
     `Caller: ${includeName && report.callerName ? report.callerName : "wants to stay anonymous"}`,
   ].join("\n");

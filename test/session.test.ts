@@ -360,6 +360,23 @@ test("the log never holds what the caller said, their name or their number", asy
   c.line.close();
 });
 
+test("a name the caller did not release stays out of the report, even if the model wrote it", async () => {
+  const named = tool("save_report", {
+    category: "pay",
+    summary: "Caller (Jo Example) says Jo's pay is three weeks late. The agency will not answer.",
+    location: "Jo Example's room",
+    caller_name: "Jo Example",
+    caller_confirmed: true,
+  });
+  const c = call([[named, SEND]]);
+  await c.says("I'm Jo Example and they did not pay me.");
+  assert.match(c.speech(), /Your name will not be in it/);
+  const text = c.line.brake.open("CA1")?.text ?? "";
+  assert.match(text, /Caller \(\[name removed\]\) says \[name removed\]'s pay is three weeks late/);
+  assert.doesNotMatch(text, /Jo|Example/);
+  c.line.close();
+});
+
 const CODE = "a-long-access-code";
 
 test("a call that takes too long ends with the emergency number", async () => {

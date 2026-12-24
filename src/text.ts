@@ -61,6 +61,20 @@ export function maskPhone(phone: string): string {
   return `${phone.slice(0, 3)}•••${phone.slice(-3)}`;
 }
 
+/**
+ * Takes a person's name out of an English text, whatever the model wrote there.
+ * Only capitalised words are touched, so that "Will" does not cost us every "will".
+ */
+export function withoutName(text: string, name: string): string {
+  const parts = normalise(name).split(" ").filter((part) => part.length > 1);
+  const hidden = text.replace(/\p{Lu}[\p{L}\p{M}]*/gu, (word) =>
+    parts.includes(normalise(word)) ? NAME_REMOVED : word,
+  );
+  return hidden.replaceAll(/\[name removed\](?:[\s-]+\[name removed\])+/g, NAME_REMOVED);
+}
+
+const NAME_REMOVED = "[name removed]";
+
 /** Language models sometimes write formatting that a voice would read out loud. */
 export function forSpeech(token: string): string {
   return token.replace(/[*_#`]/g, "").replace(/\s*\n+\s*/g, " ");

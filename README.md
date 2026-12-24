@@ -33,6 +33,8 @@ The model holds the conversation. These parts are plain code in
   call 112, or 999 in the UK. The model can also raise the alarm, but it cannot switch it off.
 - **Consent.** "Yes, but…", "okay" and "maybe" do not count as yes.
 - **Approval.** It needs the caller's yes and a named person, in that order, within two minutes.
+- **The name.** The caller hears whether their name will be in a report. If not, it is taken out of
+  the text, even if the model wrote it there.
 - **STOP.** The next word is never sent, open requests are cancelled, and the caller hears one last
   sentence with the emergency number. If the session does not close, the call is cut through
   Twilio's API.

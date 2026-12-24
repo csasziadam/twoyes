@@ -138,7 +138,7 @@ export function loadConfig(env: Env): Config {
       silenceMs: integer(env, "SILENCE_MS", 12_000),
       approvalMs: integer(env, "APPROVAL_MS", 120_000),
       holdReminderMs: integer(env, "HOLD_REMINDER_MS", 20_000),
-      hardStopMs: integer(env, "HARD_STOP_MS", 2_500),
+      hardStopMs: integer(env, "HARD_STOP_MS", 4_000),
       maxCallMs: integer(env, "MAX_CALL_MS", 600_000),
       maxEmergencyCallMs: integer(env, "MAX_EMERGENCY_CALL_MS", 1_800_000),
       msPerCharacter: integer(env, "MS_PER_CHARACTER", 65),

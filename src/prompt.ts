@@ -48,7 +48,7 @@ const RECIPIENTS: Record<ActionKind, string> = {
 const OUTCOMES: Record<ApprovalState, string> = {
   awaiting_caller:
     "not sent. The caller was asked for a clear yes and has not given one. Answer their question " +
-    "in one sentence and do not push. The yes or no question is repeated right after you.",
+    "in one sentence, without a question of your own. The line repeats the yes or no question right after you.",
   awaiting_duty: "not sent yet. A person on duty is deciding and the caller is waiting.",
   approved: "approved by the person on duty, being sent now.",
   sent: "approved by the person on duty and sent.",
@@ -89,10 +89,10 @@ export const TOOLS: ToolSpec[] = [
       type: "object",
       properties: {
         category: { type: "string", enum: CATEGORIES },
-        summary: text("What happened, in English, in the third person. Facts from the caller only."),
+        summary: text("What happened, in English, in the third person. Facts from the caller only. Write \"the caller\", never a name."),
         location: text("Where it is. Empty if unknown."),
         employer: text("Employer or agency. Empty if unknown."),
-        caller_name: text("Only if the caller gave a name and wants it in the report."),
+        caller_name: text("The caller's name, if they gave one. It is only sent if they ask for that."),
         caller_confirmed: {
           type: "boolean",
           description: "True if the caller said the read-back is right.",

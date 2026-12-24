@@ -53,10 +53,13 @@ export interface Measurements {
     lang: string;
     /** From Twilio's transcript to our first word. This is the model and our own code. */
     wordMs: number | undefined;
-    /** From the end of the caller's voice to the start of ours. This is what a caller feels. */
+    /**
+     * From the moment Twilio decided that the caller had finished to the start of our voice.
+     * A caller feels a little more, because that decision takes a moment too.
+     */
     silenceMs: number | undefined;
   }[];
-  /** How long our voice went on after the caller began to talk over it. */
+  /** How long our voice went on after the caller began to talk over it. Empty if a key cut it off. */
   interruptions: { heardUntil: string; voiceMs: number | undefined }[];
   /** Keys, and how long our first message after each of them took. */
   keys: { digit: string; reactionMs: number | undefined }[];
@@ -106,7 +109,8 @@ export function measure(marks: readonly Mark[]): Measurements {
           voice === undefined || quiet < 0 ? undefined : voice + mark.ms - marks[quiet]!.ms,
       });
     } else if (by === "twilio" && message.type === "interrupt") {
-      const began = lastBefore(i, speaking("client", true));
+      const ourVoice = lastBefore(i, speaking("agent", true));
+      const began = marks.findIndex((m, n) => n > ourVoice && n < i && speaking("client", true)(m));
       result.interruptions.push({
         heardUntil: String(message.utteranceUntilInterrupt),
         voiceMs: began < 0 ? undefined : until(began, speaking("agent", false)),
@@ -130,8 +134,8 @@ export function measure(marks: readonly Mark[]): Measurements {
 }
 
 /**
- * Twilio's speaker events. Its documentation names them but does not show them. If they turn out
- * to look different, these times stay empty, and the raw messages are in the file.
+ * Twilio's speaker events. Its documentation names them but does not show them. This is how they
+ * looked on a real call. If that changes, these times stay empty, and the raw messages are in the file.
  */
 function speaking(who: "agent" | "client", on: boolean): (mark: Mark) => boolean {
   const values: unknown[] = on ? ["on", "true", true] : ["off", "false", false];

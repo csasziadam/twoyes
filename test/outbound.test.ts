@@ -196,7 +196,9 @@ test("the times of a call are read from the messages", () => {
     voice(5_000, "clientSpeaking", "on"),
     voice(5_250, "agentSpeaking", "off"),
     twilioSays(5_300, { type: "interrupt", utteranceUntilInterrupt: "Dobrze" }),
+    voice(5_600, "agentSpeaking", "on"),
     twilioSays(6_000, { type: "dtmf", digit: "9" }),
+    twilioSays(6_002, { type: "interrupt", utteranceUntilInterrupt: "Gdzie" }),
     lineSays(6_004, { type: "config" }),
     twilioSays(6_100, { type: "error", description: "Invalid voice" }),
     lineSays(7_000, { type: "end", handoffData: stopped }),
@@ -205,7 +207,10 @@ test("the times of a call are read from the messages", () => {
   ]);
   assert.deepEqual(result, {
     answers: [{ heard: "Dzień dobry", lang: "pl-PL", wordMs: 800, silenceMs: 1_500 }],
-    interruptions: [{ heardUntil: "Dobrze", voiceMs: 250 }],
+    interruptions: [
+      { heardUntil: "Dobrze", voiceMs: 250 },
+      { heardUntil: "Gdzie", voiceMs: undefined },
+    ],
     keys: [{ digit: "9", reactionMs: 4 }],
     stop: { voiceMs: 120, sessionMs: 400 },
     errors: ["Invalid voice"],

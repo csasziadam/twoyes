@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { emergencyNumberFor, soundsLikeDanger } from "../src/emergency.ts";
 import { loadLocales, phrase, readLocaleFiles, VOICE_KEY, validateLocale } from "../src/locales.ts";
-import { containsPhrase, forSpeech, maskPhone, readAnswer } from "../src/text.ts";
+import { containsPhrase, forSpeech, maskPhone, readAnswer, withoutName } from "../src/text.ts";
 
 const DIR = join(import.meta.dirname, "..", "locales");
 const locales = loadLocales(DIR, ["en", "pl", "ro", "hu", "nl"]);
@@ -76,6 +76,13 @@ test("999 is for the UK, 112 for everyone else", () => {
   // When the line dials, only the number of the person counts.
   assert.equal(number("+442079460000", "+480000000", true), "112");
   assert.equal(number("+310000567", "+447700900123", true), "999");
+});
+
+test("a name is taken out, and words that only look like it stay", () => {
+  assert.equal(withoutName("Łukasz fell. LUKASZ is hurt.", "Lukasz"), "[name removed] fell. [name removed] is hurt.");
+  assert.equal(withoutName("Will says the agency will not pay.", "Will"), "[name removed] says the agency will not pay.");
+  assert.equal(withoutName("Anna-Maria Nowak lives in Venlo.", "Anna-Maria Nowak"), "[name removed] lives in Venlo.");
+  assert.equal(withoutName("The caller is owed money.", ""), "The caller is owed money.");
 });
 
 test("every language has every sentence, voice and word list", () => {

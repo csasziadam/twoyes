@@ -188,7 +188,7 @@ export class FakePhone {
       callSid: this.callSid,
       from: this.#options.from ?? "+310000678",
       to: this.#options.to ?? "+310000567",
-      // Twilio does not say what this is for a call we placed. So it must not matter.
+      // Twilio does not document what this is for a call we placed. So it must not matter.
       direction: "inbound",
       callStatus: "RINGING",
       customParameters,
