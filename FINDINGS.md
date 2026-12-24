@@ -93,3 +93,20 @@ know whether both run side by side on a real call, or how much better the words 
   in the report, and the model wrote it in anyway. The code now takes it out.
 - **Speed.** In call 4 the first word usually left our server 0.9 to 1.1 seconds after the transcript
   arrived, and 1.9 to 2.1 seconds after a language switch or at the start.
+
+## 5. Not from these calls: ElevenLabs' own pages
+
+SafeLine speaks with ElevenLabs voices. These two things did not happen in SafeLine. The developer met them
+earlier on ElevenLabs' own pages, and they may help people who build voice agents.
+
+- **Crackling, December 15, 2026.** On the public test page of an agent, opened on a phone, the voice
+  crackled so much that nothing could be understood, in two short conversations. Two days later, on a
+  computer, the sound was clean. Reported the same day through the feedback form, which says that it does not
+  send answers.
+- **Their interview agent, November 24, 2026.** A phone call came in during a voice interview. After that the
+  replies came later and later, the two sides were out of step, and the agent did not recover. What would have
+  helped: saying at the start that it is an AI, a choice of voice, switching language when asked, and an
+  address for feedback. Reported by email on December 7. The first message got an automated answer; the one
+  with these details had no answer by December 24.
+
+**How far to trust this:** one person, one try each, no logs from the other side.
